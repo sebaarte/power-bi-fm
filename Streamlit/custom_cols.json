@@ -30,6 +30,9 @@
         "col": "Non-pen GC/90",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "M(C)"
     ]
   },
   {
@@ -63,6 +66,12 @@
         "col": "K Ps/90",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "WB(L)",
+      "WB(R)",
+      "D(L)",
+      "D(R)"
     ]
   },
   {
@@ -88,6 +97,10 @@
         "col": "Tackle Completion %",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "D(L)",
+      "D(R)"
     ]
   },
   {
@@ -117,6 +130,10 @@
         "col": "Non pen xG Overperformance",
         "weight": 0.25
       }
+    ],
+    "positions": [
+      "AM(L)",
+      "AM(R)"
     ]
   },
   {
@@ -124,24 +141,37 @@
     "components": [
       {
         "col": "Pr passes/90",
-        "weight": 1.5
+        "weight": 1.5,
+        "invert": false
       },
       {
         "col": "Pass Completion %",
-        "weight": 1.5
+        "weight": 1.5,
+        "invert": false
       },
       {
         "col": "Int/90",
-        "weight": 1.0
+        "weight": 1.0,
+        "invert": false
       },
       {
         "col": "K Tck/90",
-        "weight": 2.0
+        "weight": 2.0,
+        "invert": false
       },
       {
         "col": "Tackle Completion %",
-        "weight": 1.0
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Hdr %",
+        "weight": 1.0,
+        "invert": false
       }
+    ],
+    "positions": [
+      "D(C)"
     ]
   },
   {
@@ -175,6 +205,9 @@
         "col": "Hdrs W/90",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "D(C)"
     ]
   },
   {
@@ -195,6 +228,9 @@
       {
         "col": "Non pen xG Overperformance"
       }
+    ],
+    "positions": [
+      "ST(C)"
     ]
   },
   {
@@ -227,26 +263,47 @@
       {
         "col": "Shot on target ratio"
       }
+    ],
+    "positions": [
+      "AM(C)"
     ]
   },
   {
     "name": "Gardien",
     "components": [
       {
-        "col": "xGP/90"
+        "col": "xGP/90",
+        "weight": 1.0,
+        "invert": false
       },
       {
-        "col": "Saves/90"
+        "col": "Saves/90",
+        "weight": 1.0,
+        "invert": false
       },
       {
-        "col": "Sv %"
+        "col": "Sv %",
+        "weight": 1.0,
+        "invert": false
       },
       {
-        "col": "Clean Sheet Ratio"
+        "col": "Clean Sheet Ratio",
+        "weight": 1.0,
+        "invert": false
       },
       {
-        "col": "Save Quality"
+        "col": "Save Quality",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Pass Completion %",
+        "weight": 1.0,
+        "invert": false
       }
+    ],
+    "positions": [
+      "GK"
     ]
   },
   {
@@ -272,6 +329,12 @@
         "col": "Non pen goals/90",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "AM(L)",
+      "AM(R)",
+      "M(L)",
+      "M(R)"
     ]
   },
   {
@@ -301,6 +364,10 @@
         "col": "Poss Won/90",
         "weight": 0.8
       }
+    ],
+    "positions": [
+      "DM",
+      "M(C)"
     ]
   },
   {
@@ -334,6 +401,259 @@
         "col": "Shot on target ratio",
         "weight": 1.0
       }
+    ],
+    "positions": [
+      "DM"
     ]
+  },
+  {
+    "name": "DLF",
+    "components": [
+      {
+        "col": "NP-xG/90",
+        "weight": 1.0
+      },
+      {
+        "col": "Gls/90",
+        "weight": 1.0
+      },
+      {
+        "col": "Pr passes/90",
+        "weight": 1.0
+      },
+      {
+        "col": "Drb/90",
+        "weight": 1.0
+      },
+      {
+        "col": "K Ps/90",
+        "weight": 1.0
+      },
+      {
+        "col": "Pass Completion %",
+        "weight": 1.0
+      },
+      {
+        "col": "Non pen xG/Shot",
+        "weight": 1.0
+      }
+    ],
+    "positions": [
+      "ST(C)",
+      "AM(C)"
+    ]
+  },
+  {
+    "name": "Finition",
+    "components": [
+      {
+        "col": "Non pen goals/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "NP-xG/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Shot/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Shot on target ratio",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Non pen xG/Shot",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Création",
+    "components": [
+      {
+        "col": "xA/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "K Ps/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Clear Cut Chances/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "OP-KP/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Drb/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Open Play Crosses Completed/90",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Passe",
+    "components": [
+      {
+        "col": "Ps C/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Pass Completion %",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Pr passes/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Progressive Pass Rate",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Défense",
+    "components": [
+      {
+        "col": "Tck/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Tackle Completion %",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Int/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Pres C/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Clr/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Blk/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Poss Won/90",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Aérien & physique",
+    "components": [
+      {
+        "col": "Hdrs W/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Hdr %",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Dist/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Sprints/90",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Arrêts",
+    "components": [
+      {
+        "col": "Saves/90",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Sv %",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "xSave % Overperformance",
+        "weight": 1.0,
+        "invert": false
+      },
+      {
+        "col": "Save Quality",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Buts encaissés",
+    "components": [
+      {
+        "col": "Conc/90",
+        "weight": 1.0,
+        "invert": true
+      },
+      {
+        "col": "Clean Sheet Ratio",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
+  },
+  {
+    "name": "Relance",
+    "components": [
+      {
+        "col": "Pass Completion %",
+        "weight": 1.0,
+        "invert": false
+      }
+    ],
+    "positions": []
   }
 ]

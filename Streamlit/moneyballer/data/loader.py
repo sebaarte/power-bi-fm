@@ -1,12 +1,13 @@
 """Lecture, fusion et préparation des exports CSV FM27."""
 
+import re
 from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from moneyballer.config import EXPORT_DIR, SCORE_COL
+from moneyballer.config import EXPORT_DIR, SCORE_COL, VALUE_COL, WAGE_COL
 from moneyballer.data.metrics import add_calculated_cols, defensive_actions_90
 from moneyballer.data.positions import parse_position
 
@@ -129,12 +130,12 @@ RATIO_COLS = {
 _READ_OPTS = {"sep": ";", "decimal": ".", "low_memory": False}
 
 
-def latest_export() -> str:
-    """Chemin du CSV le plus récent du dossier d'export, ou chaîne vide."""
+def recent_exports() -> list[str]:
+    """Chemins des CSV du dossier d'export, du plus récent au plus ancien."""
     if not EXPORT_DIR.is_dir():
-        return ""
+        return []
     files = [p for p in EXPORT_DIR.iterdir() if p.suffix.lower() == ".csv"]
-    return str(max(files, key=lambda p: p.stat().st_mtime)) if files else ""
+    return [str(p) for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
 def _fmt_money(x: int) -> str:
@@ -145,13 +146,54 @@ def _fmt_money(x: int) -> str:
     return str(x)
 
 
-def _fmt_transfer_value(v) -> str:
+def _decode_transfer_value(v) -> tuple[float, float] | None:
+    """(min, max) en € ; exporté en min × 10^9 + max, -1 si inconnu."""
     v = pd.to_numeric(v, errors="coerce")
     if pd.isna(v) or v < 0:
-        return "—"
-    # Exporté en min × 10^9 + max
+        return None
     lo, hi = divmod(int(v), 10**9)
-    return _fmt_money(hi) if lo in (0, hi) else f"{_fmt_money(lo)}-{_fmt_money(hi)}"
+    return (hi, hi) if lo in (0, hi) else (lo, hi)
+
+
+def _fmt_transfer_value(v) -> str:
+    bounds = _decode_transfer_value(v)
+    if bounds is None:
+        return "—"
+    lo, hi = bounds
+    return _fmt_money(hi) if lo == hi else f"{_fmt_money(lo)}-{_fmt_money(hi)}"
+
+
+def transfer_value_millions(v) -> float:
+    """Milieu de la fourchette de valeur, en M€ (NaN si inconnue)."""
+    bounds = _decode_transfer_value(v)
+    return np.nan if bounds is None else (bounds[0] + bounds[1]) / 2 / 1e6
+
+
+_MONEY_RE = re.compile(r"([\d.,]+)\s*([KkMm]?)")
+_PERIOD_TO_MONTH = {"p/w": 52 / 12, "p/m": 1.0, "p/a": 1 / 12, "p/y": 1 / 12}
+
+
+def wage_thousands_per_month(text) -> float:
+    """'€1.1K - €1.8K p/m' → 1.45 (milieu de la fourchette, en K€ par mois)."""
+    if not isinstance(text, str):
+        return np.nan
+    amounts = [
+        float(num.replace(",", "")) * {"k": 1e3, "m": 1e6}.get(unit.lower(), 1.0)
+        for num, unit in _MONEY_RE.findall(text)
+    ]
+    if not amounts:
+        return np.nan
+    period = next((p for p in _PERIOD_TO_MONTH if p in text), "p/m")
+    return sum(amounts) / len(amounts) * _PERIOD_TO_MONTH[period] / 1e3
+
+
+def _ensure_uid(df: pd.DataFrame) -> pd.DataFrame:
+    """Identifiant joueur entier ; à défaut d'UID exporté, hash nom + nationalité."""
+    if "UID" not in df.columns:
+        keys = df[[c for c in ("Name", "Nat") if c in df.columns]].astype(str)
+        df["UID"] = pd.util.hash_pandas_object(keys, index=False).astype("int64")
+    df["UID"] = df["UID"].astype("int64")
+    return df
 
 
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
@@ -177,18 +219,21 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
         df["OP-KP"] = df["OP-KP/90"] * df.get("Mins", 0) / 90
     if "xSv %" in df.columns:
         df["xSv %"] = df["xSv %"] / 100
-    return df
+    return _ensure_uid(df)
 
 
 def _enrich(df: pd.DataFrame) -> pd.DataFrame:
-    """Ajoute postes, score défensif et colonnes calculées."""
+    """Ajoute postes, valeur/salaire numériques, score défensif et colonnes calculées."""
     df = df.copy()
     if "Transfer Value" in df.columns:
+        df[VALUE_COL] = df["Transfer Value"].apply(transfer_value_millions)
         df["Transfer Value"] = df["Transfer Value"].apply(_fmt_transfer_value)
+    if "Wage" in df.columns:
+        df[WAGE_COL] = df["Wage"].apply(wage_thousands_per_month)
     if "Position" in df.columns:
         df["_pos_combos"] = df["Position"].apply(parse_position)
 
-    df[SCORE_COL] = df.apply(defensive_actions_90, axis=1)
+    df[SCORE_COL] = defensive_actions_90(df)
     return add_calculated_cols(df)
 
 
@@ -196,7 +241,7 @@ def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
     """Concatène des exports nettoyés et fusionne les lignes de même UID.
 
     Totaux additionnés, autres stats moyennées pondérées par les minutes,
-    ratios FM recalculés, attributs (club, âge, valeur…) repris du dernier
+    ratios FM recalculés, attributs (club, âge, valeur…) repris du premier
     export qui les renseigne.
     """
     df = pd.concat(frames, ignore_index=True, sort=False)
@@ -210,7 +255,7 @@ def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
         rows = df[dup]
         uid = rows["UID"]
         groups = rows.groupby(uid, sort=False)
-        merged = groups.last()
+        merged = groups.first()
 
         totals = [c for c in stats if c in TOTAL_COLS]
         if totals:

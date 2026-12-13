@@ -1,0 +1,96 @@
+{
+  "28097980": {
+    "uid": 28097980,
+    "name": "Fikayo Tomori",
+    "club": "Milan",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05"
+  },
+  "28095342": {
+    "uid": 28095342,
+    "name": "Angeliño",
+    "club": "Deportivo A Coruña",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05"
+  },
+  "2000146948": {
+    "uid": 2000146948,
+    "name": "Tom Rothe",
+    "club": "Union Berlin",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05"
+  },
+  "2000019039": {
+    "uid": 2000019039,
+    "name": "Lorenzo Bernasconi",
+    "club": "Atalanta",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05"
+  },
+  "53165604": {
+    "uid": 53165604,
+    "name": "Fredrik Oppegård",
+    "club": "Auxerre",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05"
+  },
+  "2000164850": {
+    "uid": 2000164850,
+    "name": "Ben Gannon Doak",
+    "club": "Bournemouth",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-05",
+    "positions": [
+      "AM(L)",
+      "AM(R)"
+    ]
+  },
+  "2000188173": {
+    "uid": 2000188173,
+    "name": "Assan Ouédraogo",
+    "club": "RB Leipzig",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-06",
+    "positions": [
+      "AM(C)"
+    ]
+  },
+  "2000188763": {
+    "uid": 2000188763,
+    "name": "Álvaro Montoro",
+    "club": "Botafogo",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-06",
+    "positions": [
+      "AM(C)"
+    ]
+  },
+  "2000218544": {
+    "uid": 2000218544,
+    "name": "Rayan",
+    "club": "Bournemouth",
+    "status": "👀 À suivre",
+    "tags": "",
+    "notes": "",
+    "added": "2026-12-06",
+    "positions": [
+      "ST(C)"
+    ]
+  }
+}

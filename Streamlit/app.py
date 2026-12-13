@@ -5,14 +5,17 @@ Lancement : streamlit run app.py
 
 import streamlit as st
 
-from moneyballer.ui import sidebar
+from moneyballer.ui import sidebar, state
 from moneyballer.ui.style import inject_global_css
-from moneyballer.ui.views import data, formulas, modifier, possession
-
-VIEW_DATA = "📊 Data"
-VIEW_POSSESSION = "⚽ Possession"
-VIEW_MODIFIER = "🔧 Modificateur"
-VIEW_FORMULAS = "🧮 Formules"
+from moneyballer.ui.views import (
+    analyse,
+    data,
+    evolution,
+    formulas,
+    settings,
+    shortlist,
+    squad,
+)
 
 
 def main() -> None:
@@ -23,28 +26,33 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     inject_global_css()
+    state.keep_alive()
+    state.show_flash()
 
     with st.sidebar:
-        pop, selected_names = sidebar.render()
+        ctx = sidebar.render()
 
     st.markdown(
-        "<h1 style='font-size:2.2rem; margin-bottom:0'>⚽ Defensive Radar</h1>",
+        "<h1 style='font-size:2.2rem; margin-bottom:0'>⚽ Moneyballer</h1>",
         unsafe_allow_html=True,
     )
-    view = st.selectbox(
-        "Vue",
-        options=[VIEW_DATA, VIEW_POSSESSION, VIEW_MODIFIER, VIEW_FORMULAS],
-        key="view_sel",
-        label_visibility="collapsed",
-    )
-    if view == VIEW_POSSESSION:
-        possession.render()
-    elif view == VIEW_MODIFIER:
-        modifier.render()
-    elif view == VIEW_FORMULAS:
-        formulas.render(pop)
-    else:
-        data.render(pop, selected_names)
+    views = {
+        state.VIEW_DATA: lambda: data.render(ctx),
+        state.VIEW_ANALYSE: lambda: analyse.render(ctx),
+        state.VIEW_SHORTLIST: lambda: shortlist.render(ctx),
+        state.VIEW_SQUAD: lambda: squad.render(ctx),
+        state.VIEW_EVOLUTION: lambda: evolution.render(ctx),
+        state.VIEW_FORMULAS: lambda: formulas.render(ctx),
+        state.VIEW_SETTINGS: settings.render,
+    }
+    state.ensure_option(state.NAV_KEY, state.VIEWS)
+    # Rendu paresseux : seul l'onglet ouvert est calculé
+    tabs = st.tabs(state.VIEWS, key=state.NAV_KEY, on_change="rerun")
+    for tab, label in zip(tabs, state.VIEWS):
+        with tab:
+            if tab.open:
+                views[label]()
+    state.show_flash()
 
 
 if __name__ == "__main__":

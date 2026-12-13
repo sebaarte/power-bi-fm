@@ -3,42 +3,44 @@
 import pandas as pd
 import streamlit as st
 
-from moneyballer.config import SCORE_COL, STATS_COLS
+from moneyballer.config import STATS_COLS
+from moneyballer.ui import state
 from moneyballer.ui.views import radar, scatter, table
 
 CHART_RADAR = "📡 Radar"
 CHART_SCATTER = "📊 Scatter"
 CHART_TABLE = "📋 Tableau"
+CHARTS = [CHART_RADAR, CHART_SCATTER, CHART_TABLE]
 
 
-def render(pop: pd.DataFrame, selected_names: list[str]) -> None:
-    _info_bar(pop)
+def render(ctx: state.Ctx) -> None:
+    _info_bar(ctx.pop)
 
-    missing = [c for c in STATS_COLS if c not in pop.columns]
+    missing = [c for c in STATS_COLS if c not in ctx.pop.columns]
     if missing:
         st.error(f"Colonnes manquantes : {', '.join(missing)}")
-        st.stop()
+        return
 
+    state.ensure("pct_mode", False)
     pct_mode = st.checkbox(
-        "📐 Mode percentile (recalculé sur la population filtrée)",
-        value=False,
-        key="pct_mode",
+        "📐 Mode percentile (recalculé sur la population filtrée)", key="pct_mode"
     )
-    players = _collect_players(pop, selected_names)
+    players = ctx.players()
 
+    state.ensure_option("chart_type", CHARTS)
     chart_type = st.radio(
         "Type de graphique",
-        [CHART_RADAR, CHART_SCATTER, CHART_TABLE],
+        CHARTS,
         horizontal=True,
         key="chart_type",
         label_visibility="collapsed",
     )
     if chart_type == CHART_RADAR:
-        radar.render(pop, players, pct_mode)
+        radar.render(ctx, players, pct_mode)
     elif chart_type == CHART_SCATTER:
-        scatter.render(pop, players, pct_mode)
+        scatter.render(ctx, players, pct_mode)
     else:
-        table.render(pop, selected_names, pct_mode)
+        table.render(ctx, pct_mode)
 
 
 def _info_bar(pop: pd.DataFrame) -> None:
@@ -55,22 +57,3 @@ def _info_bar(pop: pd.DataFrame) -> None:
         f"</p>",
         unsafe_allow_html=True,
     )
-
-
-def _collect_players(pop: pd.DataFrame, names: list[str]) -> list[dict]:
-    """Moyenne des stats numériques de chaque joueur sélectionné."""
-    num_cols = pop.select_dtypes(include="number").columns
-    players = []
-    for name in names:
-        rows = pop[pop["Name"] == name]
-        if rows.empty:
-            st.warning(f"'{name}' introuvable dans la population filtrée.")
-            continue
-        players.append(
-            {
-                "name": name,
-                "row": rows[num_cols].mean(),
-                "score": float(rows[SCORE_COL].mean()),
-            }
-        )
-    return players

@@ -87,11 +87,9 @@ DEF_COLS: frozenset = frozenset(
         "Int/90",
         "Hdrs W/90",
         "Hdrs L/90",
-        "Pres A/90",
         "Pres C/90",
         "Clr/90",
         "Blk/90",
-        "Sprints/90",
         "Aer A/90",
         "Poss Won/90",
         "Con/90",
@@ -102,12 +100,10 @@ DEF_COLS: frozenset = frozenset(
         "Itc",
         "Hdrs",
         "Hdrs A",
-        "Pres A",
         "Pres C",
         "Clear",
         "Blk",
         "FA",
-        "Fls",
         "Svt",
         "Svp",
         "Svh",
@@ -129,7 +125,6 @@ NEU_COLS: frozenset = frozenset(
     {
         # CSV
         "Av Rat",
-        "Distance/90",
         "xG/shot",
         "PoM",
         "K Hdrs/90",
@@ -160,6 +155,18 @@ NEU_COLS: frozenset = frozenset(
     }
 )
 
+# Absolues : ne dépendent pas du niveau de l'opposition, jamais ajustées
+ABS_COLS: frozenset = frozenset(
+    {
+        "Distance",
+        "Dist/90",
+        "Sprints/90",
+        "Pres A",
+        "Pres A/90",
+        "Fls",
+    }
+)
+
 
 def apply_adjustments(
     df: pd.DataFrame,
@@ -171,32 +178,25 @@ def apply_adjustments(
       Offensive : × Modifier × (0.5 / Possession)
       Défensive : × Modifier × (Possession / 0.5)
       Neutre    : × Modifier
+    Les stats absolues (ABS_COLS) et non listées restent inchangées.
     ligue_mod : {ligue: modificateur}
     """
     df = df.copy()
-    if "Club" not in df.columns:
+    if "Club" not in df.columns or adj_df.empty:
         return df
-    for _, adj_row in adj_df.iterrows():
-        club = adj_row["Club"]
-        ligue = adj_row.get("Ligue", "")
-        mod = float(ligue_mod.get(ligue, 1.0))
-        poss = float(adj_row["Possession"])
-        if poss <= 0:
-            poss = 0.5
-        f_off = mod * (0.5 / poss)
-        f_def = mod * (poss / 0.5)
-        f_neu = mod
-        if (
-            abs(f_off - 1.0) < 1e-6
-            and abs(f_def - 1.0) < 1e-6
-            and abs(f_neu - 1.0) < 1e-6
-        ):
+    adj = adj_df.drop_duplicates("Club").set_index("Club")
+    mod = adj["Ligue"].map(lambda lg: float(ligue_mod.get(lg, 1.0)))
+    poss = adj["Possession"].astype(float)
+    poss = poss.where(poss > 0, 0.5)
+    factors = {
+        OFF_COLS: mod * (0.5 / poss),
+        DEF_COLS: mod * (poss / 0.5),
+        NEU_COLS: mod,
+    }
+    for cols, by_club in factors.items():
+        row_factor = df["Club"].map(by_club).fillna(1.0).astype(float)
+        if (row_factor - 1.0).abs().max() < 1e-6:
             continue
-        mask = df["Club"] == club
-        for cols, factor in ((OFF_COLS, f_off), (DEF_COLS, f_def), (NEU_COLS, f_neu)):
-            if abs(factor - 1.0) < 1e-6:
-                continue
-            for col in cols:
-                if col in df.columns:
-                    df.loc[mask, col] = df.loc[mask, col] * factor
+        present = [c for c in cols if c in df.columns]
+        df[present] = df[present].astype(float).mul(row_factor, axis=0)
     return df

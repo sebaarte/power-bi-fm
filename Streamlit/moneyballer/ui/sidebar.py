@@ -1,4 +1,4 @@
-"""Barre latérale : source de données, filtres de population et sélection des joueurs."""
+"""Barre latérale : source, filtres de population, options d'analyse et sélection."""
 
 import os
 from html import escape
@@ -6,79 +6,162 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from moneyballer.analysis import stat_columns
-from moneyballer.config import MAX_PLAYERS
+from moneyballer.analysis import reliability, smooth_rates, stat_columns
+from moneyballer.config import MAX_PLAYERS, SMOOTHING_K, VALUE_COL, WAGE_COL
 from moneyballer.data.adjustments import apply_adjustments
 from moneyballer.data.loader import (
     build_dataset,
-    latest_export,
     load_from_path,
     load_from_upload,
+    recent_exports,
 )
 from moneyballer.data.metrics import apply_formulas
-from moneyballer.storage import load_adj_settings, load_custom_cols
+from moneyballer.data.positions import POS_GRID, position_label
+from moneyballer.storage import (
+    load_adj_settings,
+    load_custom_cols,
+    load_searches,
+    save_searches,
+)
+from moneyballer.ui import state
 from moneyballer.ui.components import section_title
 
-# None = case vide non cliquable
-POS_GRID = [
-    [None, ("ST", "C"), None],
-    [("AM", "L"), ("AM", "C"), ("AM", "R")],
-    [("M", "L"), ("M", "C"), ("M", "R")],
-    [("WB", "L"), ("DM", None), ("WB", "R")],
-    [("D", "L"), ("D", "C"), ("D", "R")],
-    [None, ("GK", None), None],
-]
 POS_ROW_LABELS = ["ST", "AM", "M", "WB/DM", "D", "GK"]
+NO_ROLE = "— Aucun —"
 
 
-def render() -> tuple[pd.DataFrame, list[str]]:
-    """Affiche la barre latérale et retourne (population filtrée, joueurs sélectionnés)."""
+def render() -> state.Ctx:
+    """Affiche la barre latérale et retourne le contexte partagé par les vues."""
     st.markdown(
         "<h2 style='font-size:1.3rem'>⚙️ Configuration</h2>", unsafe_allow_html=True
     )
+    _saved_searches()
     df_raw, source_key = _load_source()
     _sync_adjustments(df_raw)
     df_adj = _adjusted_df(df_raw, source_key)
+    if "custom_cols" not in st.session_state:
+        st.session_state.custom_cols = load_custom_cols()
+    formulas = st.session_state.custom_cols
 
     section_title("Filtres population")
     _position_selector()
-    min_mins = st.slider(
-        "Minutes minimum",
-        0,
-        int(df_raw["Mins"].max()) if "Mins" in df_raw.columns else 90,
-        90,
-        step=90,
-    )
+    mins_max = int(df_adj["Mins"].max()) if "Mins" in df_adj.columns else 90
+    state.ensure("min_mins", min(90, mins_max))
+    state.clamp_range("min_mins", 0, mins_max)
+    min_mins = st.slider("Minutes minimum", 0, mins_max, step=90, key="min_mins")
+    age_range = _age_slider(df_adj)
+    rec = _recruitment_filters(df_adj, formulas)
     adv_filters = _advanced_filters(df_adj)
 
+    section_title("Options d'analyse")
+    by_position, smooth_k = _analysis_options()
+
+    stats = df_adj[df_adj["Mins"] >= min_mins] if "Mins" in df_adj.columns else df_adj
+    if smooth_k:
+        stats = smooth_rates(stats, smooth_k)
+    base = apply_formulas(stats.copy(), formulas, by_position)
+
+    pop = _filter_population(stats, age_range, rec, adv_filters)
+    pop = apply_formulas(pop.copy(), formulas, by_position)
+    role, role_min = rec["role"]
+    if role in pop.columns and role_min > 0:
+        pop = pop[pop[role] >= role_min]
+
     section_title("Joueurs à comparer")
-    pop = _filter_population(df_adj, min_mins, adv_filters)
     if pop.empty:
         st.warning("Aucun joueur ne correspond aux filtres.")
         st.stop()
-
-    if "custom_cols" not in st.session_state:
-        st.session_state.custom_cols = load_custom_cols()
-    pop = apply_formulas(pop, st.session_state.custom_cols)
-
+    computed = [f for f in formulas if f["name"] in pop.columns]
+    ctx = state.Ctx(
+        full=df_adj,
+        base=base,
+        pop=pop,
+        selected=[],
+        formulas=computed,
+        by_position=by_position,
+    )
+    ctx.selected = _player_selector(ctx)
     st.caption(f"{len(pop)} joueurs dans la population de référence")
-    return pop, _player_selector(pop)
+    return ctx
+
+
+# ── Recherches sauvegardées ──────────────────────────────────────
+def _searches() -> dict:
+    if "saved_searches" not in st.session_state:
+        st.session_state.saved_searches = load_searches()
+    return st.session_state.saved_searches
+
+
+def _save_search() -> None:
+    name = st.session_state.get("search_name", "").strip()
+    if not name:
+        state.flash("Donne un nom à la recherche.", "⚠️")
+        return
+    searches = _searches()
+    searches[name] = state.snapshot_state()
+    if state.save_or_report(save_searches, searches, success=f"Recherche « {name} » enregistrée"):
+        st.session_state["search_name"] = ""
+
+
+def _load_search(name: str) -> None:
+    snapshot = _searches().get(name)
+    if snapshot is not None:
+        state.restore_state(snapshot)
+        state.flash(f"Recherche « {name} » chargée")
+
+
+def _delete_search(name: str) -> None:
+    searches = _searches()
+    if searches.pop(name, None) is not None:
+        state.save_or_report(save_searches, searches, success=f"Recherche « {name} » supprimée")
+
+
+def _saved_searches() -> None:
+    searches = _searches()
+    with st.expander(f"💾 Recherches sauvegardées ({len(searches)})"):
+        if searches:
+            names = sorted(searches)
+            state.ensure_option("search_pick", names)
+            pick = st.selectbox("Recherche", names, key="search_pick")
+            c_load, c_del = st.columns(2)
+            c_load.button(
+                "📂 Charger",
+                key="btn_search_load",
+                width="stretch",
+                on_click=_load_search,
+                args=(pick,),
+                help="Restaure filtres, vue, sélection et réglages des graphiques.",
+            )
+            c_del.button(
+                "🗑 Supprimer",
+                key="btn_search_del",
+                width="stretch",
+                on_click=_delete_search,
+                args=(pick,),
+            )
+        st.text_input("Nom", key="search_name", placeholder="ex : DC gauchers < 23 ans")
+        st.button(
+            "💾 Sauvegarder la recherche actuelle",
+            key="btn_search_save",
+            width="stretch",
+            on_click=_save_search,
+        )
 
 
 # ── Source & ajustements ─────────────────────────────────────────
 CONCAT_HELP = (
-    "Les joueurs présents dans les deux fichiers (même UID) sont fusionnés : "
+    "Les joueurs présents dans plusieurs fichiers (même UID) sont fusionnés : "
     "totaux additionnés, stats /90 et % recalculées sur les minutes cumulées, "
-    "attributs (club, âge, valeur…) repris du second fichier."
+    "attributs (club, âge, valeur…) repris du premier fichier qui les renseigne."
 )
 
 
 def _pick_source(
-    path_label: str, upload_label: str, default_path: str, hint: str
+    path_label: str, upload_label: str, default_path: str, hint: str, idx: int
 ) -> tuple[str, object] | None:
     """(clé, source) d'un CSV ; un fichier importé prime sur le chemin."""
-    csv_path = st.text_input(path_label, value=default_path)
-    uploaded = st.file_uploader(upload_label, type=["csv"])
+    csv_path = st.text_input(path_label, value=default_path, key=f"csv_path_{idx}")
+    uploaded = st.file_uploader(upload_label, type=["csv"], key=f"csv_upload_{idx}")
     if uploaded is not None:
         return f"{uploaded.name}{uploaded.size}", uploaded
     if os.path.isfile(csv_path):
@@ -88,25 +171,34 @@ def _pick_source(
 
 
 def _load_source() -> tuple[pd.DataFrame, str]:
-    section_title("Source de données")
-    first = _pick_source(
-        "Chemin du fichier CSV",
-        "… ou importer un fichier",
-        latest_export(),
-        "Indique le chemin du CSV ou importe un fichier.",
-    )
-    if first is None:
-        st.stop()
-    sources = [first]
-    if st.checkbox("➕ Concaténer un second CSV", key="concat_csv", help=CONCAT_HELP):
-        second = _pick_source(
-            "Chemin du second CSV",
-            "… ou importer le second fichier",
-            "",
-            "Indique le chemin du second CSV ou importe un fichier.",
+    # Par défaut : export le plus récent, puis le précédent
+    exports = recent_exports()
+    sources = []
+    with st.expander("📂 Source de données", expanded=not exports):
+        n_files = int(
+            st.number_input(
+                "Nombre de CSV à concaténer",
+                min_value=1,
+                value=1,
+                step=1,
+                key="n_csv",
+                help=CONCAT_HELP,
+            )
         )
-        if second is not None:
-            sources.append(second)
+        for i in range(n_files):
+            n = i + 1
+            suffix = f" n°{n}" if n_files > 1 else ""
+            src = _pick_source(
+                f"Chemin du CSV{suffix}",
+                f"… ou importer le CSV{suffix}",
+                exports[i] if i < len(exports) else "",
+                f"Indique le chemin du CSV{suffix} ou importe un fichier.",
+                i,
+            )
+            if src is not None:
+                sources.append(src)
+            elif i == 0:
+                st.stop()
 
     # Reconstruit seulement si les sources changent
     source_key = "|".join(key for key, _ in sources)
@@ -125,8 +217,11 @@ def _load_source() -> tuple[pd.DataFrame, str]:
 
     df_raw = st.session_state._df_raw
     n_merged = st.session_state._src_rows - len(df_raw)
-    st.success(
-        f"{len(df_raw)} joueurs chargés"
+    files = ", ".join(
+        os.path.basename(k) if os.path.isfile(k) else "import" for k, _ in sources
+    )
+    st.caption(
+        f"✅ {len(df_raw)} joueurs · {files}"
         + (f" ({n_merged} fusionnés)" if len(sources) > 1 else "")
     )
     return df_raw, source_key
@@ -191,9 +286,19 @@ def _adjusted_df(df_raw: pd.DataFrame, source_key: str) -> pd.DataFrame:
     return st.session_state.df_adj
 
 
-# ── Filtres ──────────────────────────────────────────────────────
-def _pos_label(pos: str, side: str | None) -> str:
-    return pos if side is None else f"{pos}({side})"
+# ── Postes ───────────────────────────────────────────────────────
+# Callbacks plutôt que st.rerun() : un rerun en pleine sidebar purgerait l'état
+# des widgets pas encore affichés (vue, type de graphique…) et les réinitialiserait.
+def _set_pos_mode(mode: str) -> None:
+    st.session_state["pos_filter_mode"] = mode
+
+
+def _reset_pos() -> None:
+    st.session_state["pos_sel_combos"] = set()
+
+
+def _toggle_pos(cell: tuple) -> None:
+    st.session_state["pos_sel_combos"] ^= {cell}
 
 
 def _position_selector() -> None:
@@ -207,18 +312,16 @@ def _position_selector() -> None:
     c_or, c_and, c_reset = st.columns(3)
     for col, label, key in ((c_or, "OU", "btn_pos_or"), (c_and, "ET", "btn_pos_and")):
         with col:
-            if st.button(
+            st.button(
                 label,
                 key=key,
                 type="primary" if mode == label else "secondary",
                 width="stretch",
-            ):
-                st.session_state["pos_filter_mode"] = label
-                st.rerun()
+                on_click=_set_pos_mode,
+                args=(label,),
+            )
     with c_reset:
-        if st.button("✕ Reset", key="btn_pos_reset", width="stretch"):
-            st.session_state["pos_sel_combos"] = set()
-            st.rerun()
+        st.button("✕ Reset", key="btn_pos_reset", width="stretch", on_click=_reset_pos)
 
     selected = st.session_state["pos_sel_combos"]
     for row_label, row in zip(POS_ROW_LABELS, POS_GRID):
@@ -233,20 +336,84 @@ def _position_selector() -> None:
                 if cell is None:
                     st.markdown(" ")
                     continue
-                is_sel = cell in selected
-                if st.button(
-                    _pos_label(*cell),
+                st.button(
+                    position_label(*cell),
                     key=f"posbtn_{cell[0]}_{cell[1]}",
-                    type="primary" if is_sel else "secondary",
+                    type="primary" if cell in selected else "secondary",
                     width="stretch",
-                ):
-                    if is_sel:
-                        selected.discard(cell)
-                    else:
-                        selected.add(cell)
-                    st.rerun()
+                    on_click=_toggle_pos,
+                    args=(cell,),
+                )
 
 
+# ── Âge & recrutement ────────────────────────────────────────────
+def _age_slider(df: pd.DataFrame) -> tuple[int, int] | None:
+    if "Age" not in df.columns or df["Age"].dropna().empty:
+        return None
+    lo, hi = int(df["Age"].min()), int(df["Age"].max())
+    if lo == hi:
+        return None
+    state.clamp_range("age_range", lo, hi)
+    st.session_state["age_range"] = tuple(int(v) for v in st.session_state["age_range"])
+    return st.slider("Âge", lo, hi, key="age_range")
+
+
+def _options(df: pd.DataFrame, col: str) -> list:
+    if col not in df.columns:
+        return []
+    return sorted(df[col].dropna().astype(str).unique().tolist())
+
+
+def _multi(label: str, df: pd.DataFrame, col: str, key: str) -> list:
+    options = _options(df, col)
+    state.ensure_multi(key, options)
+    if not options:
+        return []
+    return st.multiselect(label, options, key=key, placeholder="Tous")
+
+
+def _cost_input(label: str, key: str, df: pd.DataFrame, col: str):
+    if col not in df.columns:
+        return None
+    state.ensure(key, None, lambda v: v is None or v >= 0)
+    return st.number_input(
+        label, min_value=0.0, step=0.5, key=key, placeholder="Illimité"
+    )
+
+
+def _recruitment_filters(df: pd.DataFrame, formulas: list[dict]) -> dict:
+    with st.expander("🎯 Recrutement"):
+        value_max = _cost_input("Valeur max (M€)", "rec_value_max", df, VALUE_COL)
+        wage_max = _cost_input("Salaire max (K€/mois)", "rec_wage_max", df, WAGE_COL)
+        filters = {
+            "Division": _multi("Ligues", df, "Division", "rec_leagues"),
+            "Club": _multi("Clubs", df, "Club", "rec_clubs"),
+            "Nat": _multi("Nationalités", df, "Nat", "rec_nats"),
+            "Preferred Foot": _multi("Pied", df, "Preferred Foot", "rec_feet"),
+            "Home-Grown Status": _multi(
+                "Formation", df, "Home-Grown Status", "rec_homegrown"
+            ),
+        }
+        roles = [NO_ROLE] + [f["name"] for f in formulas]
+        state.ensure_option("rec_role", roles)
+        role = st.selectbox(
+            "Score de rôle minimum",
+            roles,
+            key="rec_role",
+            help="Garde les joueurs dont le score de la formule atteint le seuil.",
+        )
+        state.ensure("rec_role_min", 0)
+        role_min = st.slider(
+            "Seuil (/100)", 0, 100, step=5, key="rec_role_min", disabled=role == NO_ROLE
+        )
+    return {
+        "costs": {VALUE_COL: value_max, WAGE_COL: wage_max},
+        "categories": filters,
+        "role": (role, role_min),
+    }
+
+
+# ── Filtres avancés ──────────────────────────────────────────────
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
@@ -329,29 +496,37 @@ def _range_filter(df: pd.DataFrame, col: str, pct_mode: bool) -> dict:
 
 
 def _advanced_filters(df_adj: pd.DataFrame) -> dict:
-    pct_mode = st.session_state.get("pct_mode", False)
     with st.expander("🔍 Filtres avancés", expanded=False):
-        cols = st.multiselect(
-            "Colonnes à filtrer",
-            options=stat_columns(df_adj),
-            default=[],
-            key="adv_filter_cols",
+        state.ensure("adv_pct_mode", False)
+        pct_mode = st.checkbox(
+            "Bornes en percentiles",
+            key="adv_pct_mode",
+            help="Les bornes portent sur le percentile dans la population filtrée.",
         )
+        options = stat_columns(df_adj)
+        state.ensure_multi("adv_filter_cols", options)
+        cols = st.multiselect("Colonnes à filtrer", options=options, key="adv_filter_cols")
         return {col: _range_filter(df_adj, col, pct_mode) for col in cols}
 
 
 def _filter_population(
-    df_adj: pd.DataFrame, min_mins: int, adv_filters: dict
+    df: pd.DataFrame, age_range, rec: dict, adv_filters: dict
 ) -> pd.DataFrame:
-    pop = df_adj.copy()
+    pop = df
     combos = st.session_state.get("pos_sel_combos", set())
     if combos and "_pos_combos" in pop.columns:
         if st.session_state.get("pos_filter_mode", "OU") == "ET":
             pop = pop[pop["_pos_combos"].apply(lambda s: combos.issubset(s))]
         else:
             pop = pop[pop["_pos_combos"].apply(lambda s: bool(s & combos))]
-    if "Mins" in pop.columns:
-        pop = pop[pop["Mins"] >= min_mins]
+    if age_range is not None:
+        pop = pop[pop["Age"].between(*age_range)]
+    for col, limit in rec["costs"].items():
+        if limit is not None and col in pop.columns:
+            pop = pop[pop[col] <= limit]
+    for col, values in rec["categories"].items():
+        if values:
+            pop = pop[pop[col].astype(str).isin(values)]
 
     for col, f in adv_filters.items():
         if col not in pop.columns:
@@ -364,16 +539,82 @@ def _filter_population(
     return pop
 
 
-# ── Joueurs ──────────────────────────────────────────────────────
-def _player_selector(pop: pd.DataFrame) -> list[str]:
-    # Sélection en attente (depuis le tableau), à appliquer avant d'instancier le widget
-    if "_pending_selected_names" in st.session_state:
-        st.session_state["selected_names"] = st.session_state.pop(
-            "_pending_selected_names"
-        )
-    return st.multiselect(
-        f"Sélectionner jusqu'à {MAX_PLAYERS} joueurs",
-        options=sorted(pop["Name"].dropna().unique().tolist()),
-        max_selections=MAX_PLAYERS,
-        key="selected_names",
+# ── Options d'analyse ────────────────────────────────────────────
+def _analysis_options() -> tuple[bool, float]:
+    state.ensure("by_position", True)
+    by_position = st.checkbox(
+        "📍 Rôles comparés au poste",
+        key="by_position",
+        help=(
+            "Les scores et percentiles d'une formule associée à des postes sont "
+            "calculés parmi les joueurs de ces postes uniquement."
+        ),
     )
+    state.ensure("smooth_on", False)
+    smooth_on = st.checkbox(
+        "🧮 Lisser les petits temps de jeu",
+        key="smooth_on",
+        help=(
+            "Lissage bayésien des stats /90 et ratios : (valeur × minutes + "
+            "moyenne × poids) / (minutes + poids). Évite les faux cracks à 300 minutes."
+        ),
+    )
+    state.ensure("smooth_k", SMOOTHING_K)
+    smooth_k = st.slider(
+        "Poids de la moyenne (minutes)",
+        60,
+        2700,
+        step=60,
+        key="smooth_k",
+        disabled=not smooth_on,
+    )
+    return by_position, (smooth_k if smooth_on else 0)
+
+
+# ── Joueurs ──────────────────────────────────────────────────────
+def _player_selector(ctx: state.Ctx) -> list:
+    pop = ctx.pop
+    labels = pop["Name"].astype(str)
+    if "Club" in pop.columns:
+        labels = labels + " — " + pop["Club"].fillna("").astype(str)
+    names = dict(zip(pop["UID"].tolist(), labels))
+    options = sorted(names, key=names.get)
+    state.ensure_multi(state.SELECTED_KEY, options)
+    selected = st.multiselect(
+        f"Sélectionner jusqu'à {MAX_PLAYERS} joueurs",
+        options=options,
+        format_func=names.get,
+        max_selections=MAX_PLAYERS,
+        key=state.SELECTED_KEY,
+    )
+    for uid in selected:
+        row = pop.loc[pop["UID"] == uid].iloc[0]
+        label, color = reliability(row.get("Mins"))
+        c_name, c_open, c_star = st.columns([6, 1, 1], vertical_alignment="center")
+        c_name.markdown(
+            f"<span title='{label} ({row.get('Mins', 0):.0f} min)' "
+            f"style='color:{color}'>●</span> {escape(str(row['Name']))}",
+            unsafe_allow_html=True,
+        )
+        c_open.button(
+            "🔎",
+            key=f"btn_open_{uid}",
+            help="Ouvrir dans l'analyse",
+            on_click=state.open_analysis,
+            args=(uid,),
+        )
+        c_star.button(
+            "⭐" if state.in_shortlist(uid) else "☆",
+            key=f"btn_star_{uid}",
+            help="Ajouter / retirer de la shortlist",
+            on_click=state.toggle_shortlist,
+            args=(uid, state.player_info(row)),
+        )
+    if selected:
+        st.button(
+            "✕ Vider la sélection",
+            key="btn_clear_sel",
+            width="stretch",
+            on_click=state.clear_selection,
+        )
+    return selected

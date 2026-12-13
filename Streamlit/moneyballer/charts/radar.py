@@ -1,13 +1,22 @@
 """Radar matplotlib."""
 
+import io
+
 import matplotlib.pyplot as plt
 import numpy as np
 
 from moneyballer.config import BEST_COLOR, MEAN_COLOR, P95_COLOR, PLAYER_COLORS
 
+BG = "#0f0f13"
 
-def radar_labels(cols: list[str]) -> list[str]:
-    return [c.replace("/90", "\n/90") if len(c) > 9 else c for c in cols]
+
+def radar_labels(cols: list[str], inverted=frozenset()) -> list[str]:
+    """Libellés d'axes ; ↓ signale une stat inversée (plus bas = mieux)."""
+    labels = []
+    for c in cols:
+        label = c.replace("/90", "\n/90") if len(c) > 9 else c
+        labels.append(f"{label} ↓" if c in inverted else label)
+    return labels
 
 
 def draw_radar(
@@ -19,6 +28,7 @@ def draw_radar(
     *,
     figsize: tuple[float, float] = (7, 7),
     show_legend: bool = True,
+    show_values: bool = False,
 ) -> plt.Figure:
     N = len(labels)
     angles = np.linspace(0, 2 * np.pi, N, endpoint=False).tolist() + [0]
@@ -27,8 +37,8 @@ def draw_radar(
         return np.append(a, a[0])
 
     fig, ax = plt.subplots(figsize=figsize, subplot_kw=dict(polar=True))
-    fig.patch.set_facecolor("#0f0f13")
-    ax.set_facecolor("#0f0f13")
+    fig.patch.set_facecolor(BG)
+    ax.set_facecolor(BG)
     ax.set_theta_offset(np.pi / 2)
     ax.set_theta_direction(-1)
     ax.set_xticks(angles[:-1])
@@ -58,6 +68,19 @@ def draw_radar(
         ax.plot(angles, close(p["values"]), color=c, lw=2.5, label=p["name"])
         ax.fill(angles, close(p["values"]), color=c, alpha=0.15)
         ax.scatter(angles[:-1], p["values"], color=c, s=30, zorder=5)
+        if show_values:
+            for angle, value, text in zip(angles[:-1], p["values"], p["texts"]):
+                ax.annotate(
+                    text,
+                    (angle, value),
+                    xytext=(0, 7 + 9 * i),
+                    textcoords="offset points",
+                    ha="center",
+                    fontsize=7,
+                    color=c,
+                    fontweight="bold",
+                    zorder=6,
+                )
 
     if show_legend:
         ax.legend(
@@ -71,3 +94,10 @@ def draw_radar(
         )
     fig.tight_layout()
     return fig
+
+
+def figure_bytes(fig: plt.Figure, fmt: str = "png", dpi: int = 150) -> bytes:
+    """Export d'une figure matplotlib (png, pdf…)."""
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, dpi=dpi, facecolor=fig.get_facecolor(), bbox_inches="tight")
+    return buf.getvalue()

@@ -1,38 +1,50 @@
-"""Onglet Radar : dashboard multi-formules ou radar personnalisé."""
+"""Onglet Radar : radar individuel, ou un radar par formule dès 2 formules choisies."""
 
 from html import escape
 
-import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from moneyballer.analysis import (
+    best_index,
     build_radar_players,
     compute_refs,
+    fmt_value,
     percentile_of,
+    pct_rank,
     stat_columns,
 )
 from moneyballer.charts.radar import draw_radar, radar_labels
 from moneyballer.config import (
     BEST_COLOR,
+    LOWER_IS_BETTER,
     MEAN_COLOR,
     P95_COLOR,
     PLAYER_COLORS,
     SCORE_COL,
 )
+from moneyballer.data.metrics import (
+    formula_components,
+    reference_population,
+    score_formula,
+)
+from moneyballer.ui import state
 from moneyballer.ui.components import (
     metric_card,
     player_tag,
-    prune_selection,
+    safe_name,
     section_title,
+    show_figure,
 )
 
-MODE_DASHBOARD = "🧮 Dashboard formules"
-MODE_CUSTOM = "🛠 Radar personnalisé"
-NO_TEMPLATE = "— Aucun —"
 GRID_SIZES = [1, 2, 3, 4]
-# Streamlit purge l'état des widgets non affichés : copie hors widget pour garder la sélection
-_SAVED_FORMULAS = "_radar_formulas_saved"
+FORMULAS_KEY = "radar_formulas"
+GRID_KEY = "radar_grid_cols"
+COLS_KEY = "custom_radar_cols"
+SCORE_KEY = "radar_score_col"
+VALUES_KEY = "radar_show_values"
+TOP_N = 5
 
 INFO_COLS = [
     "Name",
@@ -50,71 +62,87 @@ INFO_COLS = [
 ]
 
 
-def render(pop: pd.DataFrame, players: list[dict], pct_mode: bool) -> None:
-    mode = st.radio(
-        "Mode radar",
-        [MODE_DASHBOARD, MODE_CUSTOM],
-        horizontal=True,
-        key="radar_view_mode",
-        label_visibility="collapsed",
-    )
-    if mode == MODE_DASHBOARD:
-        _render_dashboard(pop, players, pct_mode)
+def render(ctx: state.Ctx, players: list[dict], pct_mode: bool) -> None:
+    num_cols = stat_columns(ctx.pop)
+    formulas = {f["name"]: f for f in ctx.formulas}
+    chosen, n_cols = _formula_selector(formulas)
+    state.ensure(VALUES_KEY, True)
+    show_values = st.checkbox("🔢 Valeurs sur les radars", key=VALUES_KEY)
+    if len(chosen) >= 2:
+        _render_dashboard(
+            ctx, [formulas[n] for n in chosen], n_cols, players, pct_mode, show_values
+        )
     else:
-        _render_custom(pop, players, pct_mode)
+        formula = formulas[chosen[0]] if chosen else None
+        _render_custom(ctx, num_cols, players, pct_mode, formula, show_values)
 
 
 def _player_color(i: int) -> str:
     return PLAYER_COLORS[i % len(PLAYER_COLORS)]
 
 
-# ══════════════════════════════════════════════════════════════════
-# DASHBOARD MULTI-FORMULES
-# ══════════════════════════════════════════════════════════════════
-def _render_dashboard(pop: pd.DataFrame, players: list[dict], pct_mode: bool) -> None:
-    formulas = {
-        cc["name"]: cc
-        for cc in st.session_state.get("custom_cols", [])
-        if cc["name"] in pop.columns
-    }
-    if not formulas:
-        st.info("Aucune formule disponible — crée-en dans la vue 🧮 Formules.")
-        return
+def _apply_single_formula(formulas: dict) -> None:
+    """Une seule formule : le radar individuel reprend ses composantes et sa métrique."""
+    chosen = st.session_state[FORMULAS_KEY]
+    if len(chosen) == 1:
+        formula = formulas[chosen[0]]
+        st.session_state[COLS_KEY] = [c["col"] for c in formula["components"]]
+        st.session_state[SCORE_KEY] = formula["name"]
 
+
+def _formula_selector(formulas: dict) -> tuple[list[str], int]:
+    """0-1 formule : radar individuel ; 2+ : un radar par formule."""
+    if not formulas:
+        return [], 0
     names = list(formulas)
-    saved = st.session_state.get(
-        "radar_formulas", st.session_state.get(_SAVED_FORMULAS, [])
-    )
-    st.session_state["radar_formulas"] = [n for n in saved if n in names]
+    state.ensure_multi(FORMULAS_KEY, names)
 
     c_sel, c_grid = st.columns([5, 1])
     with c_sel:
         chosen = st.multiselect(
-            "📋 Formules à afficher",
+            "📋 Formules",
             options=names,
-            key="radar_formulas",
-            placeholder="Choisir une ou plusieurs formules…",
+            key=FORMULAS_KEY,
+            on_change=_apply_single_formula,
+            args=(formulas,),
+            placeholder="Radar libre — ajoute une formule…",
+            help=(
+                "1 formule : radar individuel sur ses composantes. "
+                "2 formules ou plus : un radar par formule."
+            ),
         )
-    with c_grid:
-        n_cols = st.selectbox(
-            "Colonnes", options=GRID_SIZES, index=1, key="radar_grid_cols"
-        )
-    st.session_state[_SAVED_FORMULAS] = chosen
 
-    if not chosen:
-        st.info("Sélectionne une ou plusieurs formules pour construire le dashboard.")
-        return
+    n_cols = 0
+    if len(chosen) >= 2:
+        state.ensure(GRID_KEY, 2, lambda v: v in GRID_SIZES)
+        with c_grid:
+            n_cols = st.selectbox("Colonnes", options=GRID_SIZES, key=GRID_KEY)
+    return chosen, n_cols
 
-    _dashboard_legend(players)
-    for start in range(0, len(chosen), n_cols):
-        for slot, name in zip(st.columns(n_cols), chosen[start : start + n_cols]):
+
+# ══════════════════════════════════════════════════════════════════
+# MULTIPLES RADARS (un par formule)
+# ══════════════════════════════════════════════════════════════════
+def _render_dashboard(
+    ctx: state.Ctx,
+    formulas: list[dict],
+    n_cols: int,
+    players: list[dict],
+    pct_mode: bool,
+    show_values: bool,
+) -> None:
+    dashboard_legend(players)
+    for start in range(0, len(formulas), n_cols):
+        for slot, formula in zip(st.columns(n_cols), formulas[start : start + n_cols]):
             with slot:
-                _formula_card(pop, formulas[name], players, pct_mode)
+                formula_card(
+                    ctx.pop, formula, players, pct_mode, ctx.by_position, show_values
+                )
 
-    _scores_summary(pop, chosen, players, pct_mode)
+    _scores_summary(ctx, formulas, players, pct_mode)
 
 
-def _dashboard_legend(players: list[dict]) -> None:
+def dashboard_legend(players: list[dict]) -> None:
     items = [
         ("Moyenne", MEAN_COLOR, "dashed"),
         ("P95", P95_COLOR, "dashed"),
@@ -128,166 +156,201 @@ def _dashboard_legend(players: list[dict]) -> None:
     st.markdown(f"<div class='radar-legend'>{html}</div>", unsafe_allow_html=True)
 
 
-def _formula_card(
-    pop: pd.DataFrame, formula: dict, players: list[dict], pct_mode: bool
+def formula_card(
+    pop: pd.DataFrame,
+    formula: dict,
+    players: list[dict],
+    pct_mode: bool,
+    by_position: bool,
+    show_values: bool = False,
+    key_prefix: str = "card",
 ) -> None:
+    """Carte radar d'une formule : composantes en axes, joueurs vs références.
+
+    La référence (moyenne, P95, meilleur, percentiles) est la population des
+    postes de la formule si `by_position`.
+    """
     name = formula["name"]
-    cols = [c["col"] for c in formula["components"] if c["col"] in pop.columns]
+    comps = formula_components(formula)
+    cols = [c["col"] for c in comps if c["col"] in pop.columns]
+    inverted = {c["col"] for c in comps if c["invert"]}
+    ref = reference_population(pop, formula, by_position)
     with st.container(border=True):
         st.markdown(
             f"<div class='card-title'>{escape(name)}</div>", unsafe_allow_html=True
         )
+        if ref is not pop:
+            st.caption(
+                f"Réf. : {', '.join(formula['positions'])} · {len(ref)} joueurs"
+            )
         if len(cols) < 3:
             st.warning("Au moins 3 composantes sont nécessaires pour tracer le radar.")
             return
 
-        refs, best_name = compute_refs(pop, cols, pct_mode, name)
-        radar_players = build_radar_players(players, pop, refs, cols, pct_mode, name)
+        refs, best_name = compute_refs(ref, cols, pct_mode, name, inverted)
+        radar_players = build_radar_players(
+            players, ref, refs, cols, pct_mode, name, inverted
+        )
+        # Score recalculé sur la référence de la carte (joueur hors population inclus)
+        for rp, p in zip(radar_players, players):
+            rp["score"] = float(score_formula(ref, formula, p["row"].to_frame().T).iloc[0])
         fig = draw_radar(
             refs,
             best_name,
             radar_players,
             cols,
-            radar_labels(cols),
+            radar_labels(cols, inverted),
             figsize=(6, 6),
             show_legend=False,
+            show_values=show_values,
         )
-        st.pyplot(fig)
-        plt.close(fig)
+        show_figure(fig, safe_name(name), key=f"dl_{key_prefix}_{safe_name(name)}")
 
-        tags = [player_tag(f"⭐ {best_name} — {pop[name].max():.2f}", BEST_COLOR)]
+        tags = [player_tag(f"⭐ {best_name} — {ref[name].max():.0f}", BEST_COLOR)]
         tags += [
-            player_tag(f"{p['name']} — {p['score']:.2f}", _player_color(i))
+            player_tag(f"{p['name']} — {p['score']:.0f}", _player_color(i))
             for i, p in enumerate(radar_players)
         ]
         st.markdown(" ".join(tags), unsafe_allow_html=True)
 
 
 def _scores_summary(
-    pop: pd.DataFrame, names: list[str], players: list[dict], pct_mode: bool
+    ctx: state.Ctx, formulas: list[dict], players: list[dict], pct_mode: bool
 ) -> None:
     """Tableau joueurs × formules (barres de progression)."""
     section_title("Synthèse des scores", margin_top=30)
+    names = [f["name"] for f in formulas]
+    refs = {
+        f["name"]: reference_population(ctx.pop, f, ctx.by_position) for f in formulas
+    }
     if pct_mode:
         rows = {
             "— Moyenne": {n: 50.0 for n in names},
             "— P95": {n: 95.0 for n in names},
         }
         rows |= {
-            p["name"]: {n: percentile_of(pop, n, p["row"][n]) for n in names}
+            p["name"]: {n: pct_rank(refs[n][n], p["row"][n]) * 100 for n in names}
             for p in players
         }
-        max_value, fmt = 100, "%.1f %%"
+        fmt = "%.1f %%"
     else:
         rows = {
-            "— Moyenne": pop[names].mean().to_dict(),
-            "— P95": pop[names].quantile(0.95).to_dict(),
+            "— Moyenne": {n: refs[n][n].mean() for n in names},
+            "— P95": {n: refs[n][n].quantile(0.95) for n in names},
         }
         rows |= {p["name"]: {n: float(p["row"][n]) for n in names} for p in players}
-        max_value, fmt = 1, "%.2f"
+        fmt = "%.0f"
 
     st.dataframe(
         pd.DataFrame.from_dict(rows, orient="index")[names].rename_axis("Joueur"),
         column_config={
-            n: st.column_config.ProgressColumn(
-                n, min_value=0, max_value=max_value, format=fmt
-            )
+            n: st.column_config.ProgressColumn(n, min_value=0, max_value=100, format=fmt)
             for n in names
         },
     )
 
 
 # ══════════════════════════════════════════════════════════════════
-# RADAR PERSONNALISÉ
+# RADAR INDIVIDUEL
 # ══════════════════════════════════════════════════════════════════
-def _render_custom(pop: pd.DataFrame, players: list[dict], pct_mode: bool) -> None:
-    num_cols = stat_columns(pop)
-    _template_picker(pop, num_cols)
+def _inverted_axes(cols: list[str], formula: dict | None) -> set[str]:
+    """Axes inversés : réglage de la formule pour ses composantes, sinon défaut."""
+    from_formula = (
+        {c["col"]: c["invert"] for c in formula_components(formula)} if formula else {}
+    )
+    return {c for c in cols if from_formula.get(c, c in LOWER_IS_BETTER)}
 
-    prune_selection("custom_radar_cols", num_cols)
+
+def _render_custom(
+    ctx: state.Ctx,
+    num_cols: list[str],
+    players: list[dict],
+    pct_mode: bool,
+    formula: dict | None,
+    show_values: bool,
+) -> None:
+    pop = ctx.pop
+    state.ensure_multi(COLS_KEY, num_cols)
     radar_cols = st.multiselect(
         "Statistiques du radar (3 à 12)",
         options=num_cols,
-        key="custom_radar_cols",
+        key=COLS_KEY,
     )
-    if st.session_state.get("radar_score_col") not in num_cols:
-        st.session_state["radar_score_col"] = (
-            SCORE_COL if SCORE_COL in num_cols else num_cols[0]
-        )
+    state.ensure_option(SCORE_KEY, num_cols, default=SCORE_COL)
     score_col = st.selectbox(
-        "🏆 Métrique meilleur joueur", options=num_cols, key="radar_score_col"
+        "🏆 Métrique meilleur joueur", options=num_cols, key=SCORE_KEY
     )
 
     if len(radar_cols) < 3:
         st.warning("Sélectionne au moins 3 dimensions pour afficher le radar.")
         return
 
-    refs, best_name = compute_refs(pop, radar_cols, pct_mode, score_col)
+    ref = pop
+    if formula is not None and score_col == formula["name"]:
+        ref = reference_population(pop, formula, ctx.by_position)
+        if ref is not pop:
+            st.caption(
+                f"Réf. : {', '.join(formula['positions'])} · {len(ref)} joueurs"
+            )
+    inverted = _inverted_axes(radar_cols, formula)
+    refs, best_name = compute_refs(ref, radar_cols, pct_mode, score_col, inverted)
     radar_players = build_radar_players(
-        players, pop, refs, radar_cols, pct_mode, score_col
+        players, ref, refs, radar_cols, pct_mode, score_col, inverted
     )
-    best_row = pop.loc[pop[score_col].idxmax()]
+    best_row = ref.loc[best_index(ref, score_col)]
 
     col_radar, col_stats = st.columns([2, 1])
     with col_radar:
         fig = draw_radar(
-            refs, best_name, radar_players, radar_cols, radar_labels(radar_cols)
+            refs,
+            best_name,
+            radar_players,
+            radar_cols,
+            radar_labels(radar_cols, inverted),
+            show_values=show_values,
         )
-        st.pyplot(fig)
-        plt.close(fig)
+        show_figure(fig, f"radar_{safe_name(score_col)}", key="dl_custom_radar")
     with col_stats:
-        _best_player_panel(best_row, score_col)
-        _player_stats(pop, radar_players, radar_cols, pct_mode)
+        _top_panel(ref, score_col)
+        _player_stats(ref, radar_players, radar_cols, pct_mode, inverted)
 
     if radar_players:
         _comparison_table(
-            pop, radar_cols, score_col, best_name, best_row, radar_players, pct_mode
+            ref, radar_cols, score_col, best_name, best_row, radar_players, pct_mode, inverted
         )
         _general_info(pop, best_row, radar_players)
 
 
-def _template_picker(pop: pd.DataFrame, num_cols: list[str]) -> None:
-    """Charge les composantes d'une formule comme axes du radar."""
-    templates = [
-        cc for cc in st.session_state.get("custom_cols", []) if cc["name"] in num_cols
-    ]
-    if not templates:
-        return
-    c_sel, c_btn = st.columns([4, 1], vertical_alignment="bottom")
-    with c_sel:
-        chosen = st.selectbox(
-            "📋 Template formule",
-            options=[NO_TEMPLATE] + [cc["name"] for cc in templates],
-            key="radar_template",
-            help=(
-                "Applique une formule personnalisée : axes du radar = "
-                "composantes de la formule, métrique meilleur joueur = formule."
-            ),
+def _top_panel(ref: pd.DataFrame, score_col: str) -> None:
+    """Top 5 de la métrique, avec ajout direct à la sélection."""
+    section_title(f"Top {TOP_N} — {score_col}")
+    ascending = score_col in LOWER_IS_BETTER
+    top = ref.dropna(subset=[score_col]).sort_values(score_col, ascending=ascending)
+    selected = set(state.selection())
+    for rank, (_, row) in enumerate(top.head(TOP_N).iterrows(), start=1):
+        uid = row["UID"]
+        c_txt, c_btn = st.columns([5, 1], vertical_alignment="center")
+        club = f" · {row['Club']}" if isinstance(row.get("Club"), str) else ""
+        c_txt.markdown(
+            metric_card(f"{rank}. {row['Name']}{club}", fmt_value(row[score_col]), font_size=18),
+            unsafe_allow_html=True,
         )
-    with c_btn:
-        if st.button(
-            "Appliquer", key="btn_apply_radar_tpl", disabled=chosen == NO_TEMPLATE
-        ):
-            tpl = next(cc for cc in templates if cc["name"] == chosen)
-            st.session_state.custom_radar_cols = [
-                c["col"] for c in tpl["components"] if c["col"] in pop.columns
-            ]
-            st.session_state.radar_score_col = tpl["name"]
-            st.rerun()
-
-
-def _best_player_panel(best_row: pd.Series, score_col: str) -> None:
-    section_title("Meilleur joueur")
-    html = metric_card("Nom", best_row["Name"], font_size=20) + metric_card(
-        score_col, f"{best_row.get(score_col, 0.0):.2f}"
-    )
-    if "Club" in best_row.index:
-        html += metric_card("Club", best_row.get("Club", "—"), font_size=18)
-    st.markdown(html, unsafe_allow_html=True)
+        c_btn.button(
+            "➕",
+            key=f"btn_top_{uid}",
+            help="Ajouter à la sélection",
+            disabled=uid in selected,
+            on_click=state.add_to_selection,
+            args=([uid],),
+        )
 
 
 def _player_stats(
-    pop: pd.DataFrame, radar_players: list[dict], cols: list[str], pct_mode: bool
+    ref: pd.DataFrame,
+    radar_players: list[dict],
+    cols: list[str],
+    pct_mode: bool,
+    inverted: set[str],
 ) -> None:
     if not radar_players:
         return
@@ -299,9 +362,9 @@ def _player_stats(
         )
         if pct_mode:
             display = {
-                c: f"{percentile_of(pop, c, p['raw'].get(c, 0)):.1f} %"
+                c: f"{percentile_of(ref, c, p['raw'].get(c, np.nan), c in inverted):.1f} %"
                 for c in cols
-                if c in pop.columns
+                if c in ref.columns
             }
         else:
             display = {c: f"{p['raw'].get(c, 0):.2f}" for c in cols}
@@ -312,28 +375,29 @@ def _player_stats(
 
 
 def _comparison_table(
-    pop: pd.DataFrame,
+    ref: pd.DataFrame,
     cols: list[str],
     score_col: str,
     best_name: str,
     best_row: pd.Series,
     radar_players: list[dict],
     pct_mode: bool,
+    inverted: set[str],
 ) -> None:
     section_title("Tableau comparatif", margin_top=30)
     table_cols = cols + ([score_col] if score_col not in cols else [])
 
     def fmt(col: str, value: float) -> str:
         if pct_mode:
-            return f"{percentile_of(pop, col, value):.1f} %"
+            return f"{percentile_of(ref, col, value, col in inverted):.1f} %"
         return f"{value:.2f}"
 
     rows = {
         "— Moyenne": {
-            c: "50.0 %" if pct_mode else f"{pop[c].mean():.2f}" for c in table_cols
+            c: "50.0 %" if pct_mode else f"{ref[c].mean():.2f}" for c in table_cols
         },
         "— P95": {
-            c: "95.0 %" if pct_mode else f"{pop[c].quantile(0.95):.2f}"
+            c: "95.0 %" if pct_mode else f"{ref[c].quantile(0.95):.2f}"
             for c in table_cols
         },
         f"⭐ {best_name}": {c: fmt(c, best_row[c]) for c in table_cols},
@@ -358,7 +422,7 @@ def _general_info(
     best["Name"] = f"⭐ {best_row['Name']}"
     rows = [best]
     for p in radar_players:
-        matches = pop[pop["Name"] == p["name"]]
+        matches = pop[pop["UID"] == p["id"]]
         if not matches.empty:
             rows.append(matches.iloc[0][cols].to_dict())
     st.dataframe(pd.DataFrame(rows), hide_index=True)

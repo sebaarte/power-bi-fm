@@ -1,0 +1,139 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from moneyballer.analysis import compute_refs, pareto_mask, pct_rank, smooth_rates
+from moneyballer.data.metrics import (
+    apply_formulas,
+    defensive_actions_90,
+    reference_population,
+)
+from moneyballer.data.positions import parse_position
+from moneyballer.scouting import (
+    club_starters,
+    evolution_table,
+    similar_players,
+    strengths_weaknesses,
+)
+from moneyballer.ui.state import _decode, _encode
+
+
+def test_pct_rank_uses_mid_rank_and_supports_inversion():
+    ref = pd.Series([1, 2, 3, 4])
+    assert pct_rank(ref, 3) == pytest.approx(0.625)
+    assert pct_rank(ref, 3, invert=True) == pytest.approx(0.375)
+    assert pct_rank(pd.Series([0, 0, 0]), 0) == pytest.approx(0.5)
+    out = pct_rank(ref, pd.Series([np.nan, 10], index=[5, 6]))
+    assert np.isnan(out[5]) and out[6] == 1.0
+
+
+def test_defensive_actions_90_is_zero_without_minutes():
+    df = pd.DataFrame(
+        {"Mins": [90, 0], "Clear": [1, 5], "Itc": [1, 5], "K Tck": [1, 0], "Hdrs": [10, 0]}
+    )
+    assert defensive_actions_90(df).tolist() == pytest.approx([1 + 1 + 10 + 8, 0.0])
+
+
+def _players():
+    return pd.DataFrame(
+        {
+            "Name": ["a", "b", "c", "d"],
+            "Int/90": [1.0, 2.0, 3.0, 4.0],
+            "Poss Lost/90": [4.0, 3.0, 2.0, 1.0],
+            "_pos_combos": [parse_position(p) for p in ["D (C)", "D (C)", "ST (C)", "ST (C)"]],
+        }
+    )
+
+
+def test_formula_weights_and_lower_is_better_inversion():
+    pop = _players()
+    formula = {
+        "name": "Score",
+        "components": [{"col": "Int/90", "weight": 3.0}, {"col": "Poss Lost/90", "weight": 1.0}],
+    }
+    scores = apply_formulas(pop, [formula])["Score"]
+    # Poss Lost/90 inversé par défaut : d est meilleur partout
+    assert scores.idxmax() == 3 and scores.idxmin() == 0
+    assert scores.between(0, 100).all()
+    expected_a = (
+        (3 * pct_rank(pop["Int/90"], 1.0) + 1 * (1 - pct_rank(pop["Poss Lost/90"], 4.0)))
+        / 4
+        * 100
+    )
+    assert scores[0] == pytest.approx(expected_a)
+
+
+def test_formula_compared_within_its_positions():
+    pop = _players()
+    formula = {"name": "DC", "components": [{"col": "Int/90"}], "positions": ["D(C)"]}
+    assert len(reference_population(pop, formula, by_position=True)) == 2
+    scores = apply_formulas(pop.copy(), [formula], by_position=True)["DC"]
+    # b est le meilleur des deux défenseurs centraux
+    assert scores[1] == pytest.approx(75.0)
+
+
+def test_formula_named_like_a_stat_never_overwrites_it():
+    pop = _players()
+    before = pop["Int/90"].copy()
+    apply_formulas(pop, [{"name": "Int/90", "components": [{"col": "Poss Lost/90"}]}])
+    pd.testing.assert_series_equal(pop["Int/90"], before)
+
+
+def test_compute_refs_inverts_lower_is_better_axes():
+    pop = _players()
+    refs, _ = compute_refs(
+        pop, ["Poss Lost/90"], pct_mode=False, score_col="Int/90", inverted={"Poss Lost/90"}
+    )
+    # le meilleur (d) perd le moins de ballons : axe au maximum
+    assert refs["Poss Lost/90"]["best"] == 1.0
+
+
+def test_pareto_mask_minimizing_cost():
+    cost = np.array([1, 2, 3, 4, 2])
+    score = np.array([10, 30, 20, 40, 5])
+    assert pareto_mask(cost, score, minimize_x=True).tolist() == [True, True, False, True, False]
+
+
+def test_smoothing_pulls_low_minutes_towards_mean():
+    df = pd.DataFrame({"Mins": [3000.0, 100.0], "Gls/90": [0.5, 2.0]})
+    out = smooth_rates(df, 600)
+    assert out.loc[0, "Gls/90"] == pytest.approx(0.5, abs=0.06)
+    assert out.loc[1, "Gls/90"] < 1.0
+
+
+def test_similar_players_ranks_identical_profile_first():
+    pop = pd.DataFrame({"A": [1.0, 2.0, 3.0, 1.0], "B": [5.0, 1.0, 2.0, 5.0]})
+    sim = similar_players(pop, pop.iloc[0], {"A": False, "B": False})
+    assert sim[3] == pytest.approx(100.0)
+    assert sim.drop(0).idxmax() == 3
+
+
+def test_strengths_and_weaknesses_do_not_overlap():
+    ref = pd.DataFrame({c: [1.0, 2.0, 3.0] for c in "ABC"})
+    row = pd.Series({"A": 3.0, "B": 1.0, "C": 2.0})
+    strengths, weaknesses = strengths_weaknesses(ref, row, {c: False for c in "ABC"})
+    assert strengths[0][0] == "A" and weaknesses[0][0] == "B"
+    assert not {s for s, _ in strengths} & {s for s, _ in weaknesses}
+
+
+def test_club_starter_is_player_with_most_minutes_at_role():
+    base = _players().assign(
+        Club=["X", "X", "X", "Y"], Mins=[500, 900, 2000, 100], UID=[1, 2, 3, 4]
+    )
+    starters = club_starters(base, "X", [{"name": "DC", "positions": ["D(C)"]}])
+    assert starters["DC"]["Name"] == "b"
+
+
+def test_evolution_table_deltas():
+    old = pd.DataFrame({"UID": [1, 2], "Name": ["a", "b"], "Mins": [900, 900], "S": [50.0, 60.0]})
+    new = pd.DataFrame({"UID": [1, 3], "Name": ["a", "c"], "Mins": [1800, 900], "S": [70.0, 10.0]})
+    out = evolution_table(old, new, "S")
+    assert out["UID"].tolist() == [1]
+    assert out.iloc[0][["Avant", "Après", "Δ", "Δ min"]].tolist() == [50.0, 70.0, 20.0, 900]
+
+
+def test_saved_search_encoding_round_trip():
+    combos = {("D", "C"), ("GK", None)}
+    assert _decode(_encode(combos)) == combos
+    assert _decode(_encode((18, 23))) == (18, 23)
+    assert _decode(_encode([np.int64(7)])) == [7]

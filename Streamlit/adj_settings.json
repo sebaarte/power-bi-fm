@@ -11,6 +11,11 @@
       "Possession": 0.5
     },
     {
+      "Club": "Abha",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
       "Club": "Ac. Viseu",
       "Ligue": "Liga Portugal",
       "Possession": 0.5
@@ -18,6 +23,81 @@
     {
       "Club": "Ajax",
       "Ligue": "Eredivisie",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Ahli (KSA)",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Ettifaq",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Faisaly",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Fateh",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Fayha",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Hazem",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Hilal",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Ittihad",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Khaleej",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Kholood",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Nassr",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Qadsiah",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Riyadh",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Shabab",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Al-Taawoun",
+      "Ligue": "Saudi Pro League",
       "Possession": 0.5
     },
     {
@@ -46,13 +126,8 @@
       "Possession": 0.5
     },
     {
-      "Club": "América (MG)",
-      "Ligue": "Brasileirão",
-      "Possession": 0.5
-    },
-    {
       "Club": "Anderlecht",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -62,7 +137,7 @@
     },
     {
       "Club": "Antwerp FC",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -116,6 +191,11 @@
       "Possession": 0.5
     },
     {
+      "Club": "Atlético Goianiense",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
       "Club": "Atlético Mineiro",
       "Ligue": "Brasileirão",
       "Possession": 0.5
@@ -148,7 +228,12 @@
     {
       "Club": "Barcelona",
       "Ligue": "LaLiga",
-      "Possession": 0.61
+      "Possession": 0.5
+    },
+    {
+      "Club": "Barracas Central",
+      "Ligue": "Liga Profesional",
+      "Possession": 0.5
     },
     {
       "Club": "Bayer Leverkusen",
@@ -208,7 +293,7 @@
     {
       "Club": "Brentford",
       "Ligue": "Premier League",
-      "Possession": 0.41
+      "Possession": 0.5
     },
     {
       "Club": "Brest",
@@ -251,6 +336,11 @@
       "Possession": 0.5
     },
     {
+      "Club": "Ceará",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
       "Club": "Celta",
       "Ligue": "LaLiga",
       "Possession": 0.5
@@ -262,12 +352,12 @@
     },
     {
       "Club": "Cercle Brugge",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
       "Club": "Charleroi",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -292,7 +382,7 @@
     },
     {
       "Club": "Club Brugge",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -317,11 +407,6 @@
     },
     {
       "Club": "Corinthians",
-      "Ligue": "Brasileirão",
-      "Possession": 0.5
-    },
-    {
-      "Club": "Coritiba",
       "Ligue": "Brasileirão",
       "Possession": 0.5
     },
@@ -351,13 +436,13 @@
       "Possession": 0.5
     },
     {
-      "Club": "Dep. Riestra",
-      "Ligue": "Liga Profesional",
+      "Club": "Deportivo A Coruña",
+      "Ligue": "LaLiga",
       "Possession": 0.5
     },
     {
-      "Club": "Deportivo A Coruña",
-      "Ligue": "LaLiga",
+      "Club": "Diriyah",
+      "Ligue": "Saudi Pro League",
       "Possession": 0.5
     },
     {
@@ -368,7 +453,7 @@
     {
       "Club": "Elche",
       "Ligue": "LaLiga",
-      "Possession": 0.41
+      "Possession": 0.5
     },
     {
       "Club": "Erzurumspor F.K.",
@@ -398,7 +483,7 @@
     {
       "Club": "Everton",
       "Ligue": "Premier League",
-      "Possession": 0.43
+      "Possession": 0.5
     },
     {
       "Club": "Excelsior",
@@ -518,7 +603,7 @@
     {
       "Club": "Getafe",
       "Ligue": "LaLiga",
-      "Possession": 0.43
+      "Possession": 0.5
     },
     {
       "Club": "Gil Vicente",
@@ -536,7 +621,7 @@
       "Possession": 0.5
     },
     {
-      "Club": "Goiás",
+      "Club": "Grêmio",
       "Ligue": "Brasileirão",
       "Possession": 0.5
     },
@@ -548,11 +633,6 @@
     {
       "Club": "Hamburg",
       "Ligue": "Bundesliga",
-      "Possession": 0.5
-    },
-    {
-      "Club": "Haugesund",
-      "Ligue": "Eliteserien",
       "Possession": 0.5
     },
     {
@@ -573,7 +653,7 @@
     {
       "Club": "Hull",
       "Ligue": "Premier League",
-      "Possession": 0.41
+      "Possession": 0.5
     },
     {
       "Club": "Huracán",
@@ -613,7 +693,12 @@
     {
       "Club": "Ipswich",
       "Ligue": "Premier League",
-      "Possession": 0.41
+      "Possession": 0.5
+    },
+    {
+      "Club": "Juventude",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
     },
     {
       "Club": "Juventus",
@@ -622,7 +707,7 @@
     },
     {
       "Club": "KAA Gent",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -632,17 +717,17 @@
     },
     {
       "Club": "KRC Genk",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
       "Club": "KV Kortrijk",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
       "Club": "KV Mechelen",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -677,7 +762,7 @@
     },
     {
       "Club": "La Louvière",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -732,7 +817,7 @@
     },
     {
       "Club": "Lommel SK",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -773,11 +858,6 @@
     {
       "Club": "Minnesota United",
       "Ligue": "MLS",
-      "Possession": 0.5
-    },
-    {
-      "Club": "Mirassol",
-      "Ligue": "Brasileirão",
       "Possession": 0.5
     },
     {
@@ -836,6 +916,11 @@
       "Possession": 0.5
     },
     {
+      "Club": "Neom SC",
+      "Ligue": "Saudi Pro League",
+      "Possession": 0.5
+    },
+    {
       "Club": "New England",
       "Ligue": "MLS",
       "Possession": 0.5
@@ -867,7 +952,7 @@
     },
     {
       "Club": "OH Leuven",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -906,7 +991,7 @@
       "Possession": 0.5
     },
     {
-      "Club": "Parma Calcio",
+      "Club": "Parma",
       "Ligue": "Serie A",
       "Possession": 0.5
     },
@@ -958,7 +1043,7 @@
     {
       "Club": "Real Madrid",
       "Ligue": "LaLiga",
-      "Possession": 0.61
+      "Possession": 0.5
     },
     {
       "Club": "Real Salt Lake",
@@ -1012,7 +1097,7 @@
     },
     {
       "Club": "SK Beveren",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -1046,8 +1131,8 @@
       "Possession": 0.5
     },
     {
-      "Club": "Sandefjord",
-      "Ligue": "Eliteserien",
+      "Club": "San Martín (SJ)",
+      "Ligue": "Liga Profesional",
       "Possession": 0.5
     },
     {
@@ -1056,13 +1141,13 @@
       "Possession": 0.5
     },
     {
-      "Club": "Sarmiento (Junín)",
-      "Ligue": "Liga Profesional",
+      "Club": "Santos",
+      "Ligue": "Brasileirão",
       "Possession": 0.5
     },
     {
-      "Club": "Sarpsborg",
-      "Ligue": "Eliteserien",
+      "Club": "Sarmiento (Junín)",
+      "Ligue": "Liga Profesional",
       "Possession": 0.5
     },
     {
@@ -1087,7 +1172,7 @@
     },
     {
       "Club": "Sint-Truiden",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -1122,17 +1207,12 @@
     },
     {
       "Club": "Standard Liège",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
       "Club": "Strasbourg",
       "Ligue": "Ligue 1",
-      "Possession": 0.5
-    },
-    {
-      "Club": "Strømsgodset",
-      "Ligue": "Eliteserien",
       "Possession": 0.5
     },
     {
@@ -1212,7 +1292,7 @@
     },
     {
       "Club": "Union SG",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -1223,7 +1303,7 @@
     {
       "Club": "Valencia",
       "Ligue": "LaLiga",
-      "Possession": 0.44
+      "Possession": 0.5
     },
     {
       "Club": "Vancouver",
@@ -1277,7 +1357,7 @@
     },
     {
       "Club": "Westerlo",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -1287,7 +1367,7 @@
     },
     {
       "Club": "Zulte-Waregem",
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Jupiler Pro League",
       "Possession": 0.5
     },
     {
@@ -1304,12 +1384,122 @@
       "Club": "Çorum F.K.",
       "Ligue": "Süper Lig",
       "Possession": 0.5
+    },
+    {
+      "Club": "Chapecoense",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Coritiba",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Mirassol",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Remo",
+      "Ligue": "Brasileirão",
+      "Possession": 0.5
+    },
+    {
+      "Club": "At. San Luis",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Atlante",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Atlas",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Chivas",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Club América",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Cruz Azul",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "FC Juárez",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "León",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Monterrey",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Necaxa",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Pachuca",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Puebla",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Pumas",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Querétaro",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Santos Laguna",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Tigres",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Tijuana",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
+    },
+    {
+      "Club": "Toluca",
+      "Ligue": "Liga MX",
+      "Possession": 0.5
     }
   ],
   "modificateurs": [
     {
       "Ligue": "Brasileirão",
-      "Modificateur": 1.0
+      "Modificateur": 0.85
     },
     {
       "Ligue": "Bundesliga",
@@ -1317,23 +1507,31 @@
     },
     {
       "Ligue": "Eliteserien",
-      "Modificateur": 1.0
+      "Modificateur": 0.8
     },
     {
       "Ligue": "Eredivisie",
-      "Modificateur": 0.9
+      "Modificateur": 0.95
+    },
+    {
+      "Ligue": "Jupiler Pro League",
+      "Modificateur": 0.95
     },
     {
       "Ligue": "LaLiga",
       "Modificateur": 1.0
     },
     {
+      "Ligue": "Liga MX",
+      "Modificateur": 0.85
+    },
+    {
       "Ligue": "Liga Portugal",
-      "Modificateur": 0.9
+      "Modificateur": 0.95
     },
     {
       "Ligue": "Liga Profesional",
-      "Modificateur": 1.0
+      "Modificateur": 0.8
     },
     {
       "Ligue": "Ligue 1",
@@ -1341,18 +1539,18 @@
     },
     {
       "Ligue": "MLS",
-      "Modificateur": 0.9
+      "Modificateur": 0.95
     },
     {
       "Ligue": "National U19 Groupe D",
-      "Modificateur": 1.0
+      "Modificateur": 0.1
     },
     {
       "Ligue": "Premier League",
       "Modificateur": 1.0
     },
     {
-      "Ligue": "Profvoetbal 1A",
+      "Ligue": "Saudi Pro League",
       "Modificateur": 0.9
     },
     {

@@ -3,30 +3,33 @@
 import numpy as np
 import pandas as pd
 
+from moneyballer.analysis import pct_rank
+from moneyballer.config import LOWER_IS_BETTER
+from moneyballer.data.positions import combo_labels
 
-def defensive_actions_90(row: pd.Series) -> float:
-    """Formule DAX exacte.
+
+def defensive_actions_90(df: pd.DataFrame) -> pd.Series:
+    """Formule DAX exacte, 0 si aucune minute.
 
     (Clear + Itc + Shts Blckd + Pres C + Tck W + K Tck*10
      + 0.8*Hdrs + 8*(K Hdrs/90 * Mins/90)) * 90 / Mins
     """
-    mins = row.get("Mins", 0)
-    if not mins or pd.isna(mins) or mins == 0:
-        return 0.0
-    return (
-        (
-            row.get("Clear", 0)
-            + row.get("Itc", 0)
-            + row.get("Shts Blckd", 0)
-            + row.get("Pres C", 0)
-            + row.get("Tck W", 0)
-            + row.get("K Tck", 0) * 10
-            + 0.8 * row.get("Hdrs", 0)
-            + 8 * (row.get("K Hdrs/90", 0) * mins / 90)
-        )
-        * 90
-        / mins
+
+    def _c(name: str) -> pd.Series:
+        return df[name] if name in df.columns else pd.Series(0.0, index=df.index)
+
+    mins = _c("Mins").astype(float)
+    total = (
+        _c("Clear")
+        + _c("Itc")
+        + _c("Shts Blckd")
+        + _c("Pres C")
+        + _c("Tck W")
+        + _c("K Tck") * 10
+        + 0.8 * _c("Hdrs")
+        + 8 * (_c("K Hdrs/90") * mins / 90)
     )
+    return (total * 90 / mins.replace(0, np.nan)).fillna(0.0)
 
 
 def add_calculated_cols(df: pd.DataFrame) -> pd.DataFrame:
@@ -143,14 +146,68 @@ def add_calculated_cols(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def apply_formulas(pop: pd.DataFrame, formulas: list[dict]) -> pd.DataFrame:
-    """Ajoute une colonne par formule : moyenne des percentiles de ses composantes."""
+def formula_components(formula: dict) -> list[dict]:
+    """Composantes normalisées : {col, weight (1 par défaut), invert}."""
+    return [
+        {
+            "col": c["col"],
+            "weight": float(c.get("weight", 1.0)),
+            "invert": bool(c.get("invert", c["col"] in LOWER_IS_BETTER)),
+        }
+        for c in formula.get("components", [])
+    ]
+
+
+def inverted_cols(formula: dict) -> set[str]:
+    return {c["col"] for c in formula_components(formula) if c["invert"]}
+
+
+def role_mask(df: pd.DataFrame, positions) -> pd.Series:
+    """Joueurs qui occupent au moins un des postes (libellés 'M(C)', 'DM'…)."""
+    wanted = set(positions)
+    if not wanted or "_pos_combos" not in df.columns:
+        return pd.Series(False, index=df.index)
+    return df["_pos_combos"].apply(lambda s: bool(combo_labels(s) & wanted))
+
+
+def reference_population(
+    pop: pd.DataFrame, formula: dict, by_position: bool
+) -> pd.DataFrame:
+    """Population de comparaison d'une formule : joueurs de ses postes si demandé."""
+    if by_position and formula.get("positions"):
+        mask = role_mask(pop, formula["positions"])
+        if mask.any():
+            return pop[mask]
+    return pop
+
+
+def score_formula(ref: pd.DataFrame, formula: dict, rows: pd.DataFrame) -> pd.Series:
+    """Score 0-100 de chaque ligne : moyenne pondérée de ses percentiles dans ref."""
+    total = pd.Series(0.0, index=rows.index)
+    weight_sum = 0.0
+    for comp in formula_components(formula):
+        col, weight = comp["col"], comp["weight"]
+        if col not in ref.columns or col not in rows.columns or weight == 0:
+            continue
+        total += weight * pct_rank(ref[col], rows[col], invert=comp["invert"])
+        weight_sum += weight
+    if weight_sum == 0:
+        return pd.Series(0.0, index=rows.index)
+    return total / weight_sum * 100
+
+
+def apply_formulas(
+    pop: pd.DataFrame, formulas: list[dict], by_position: bool = False
+) -> pd.DataFrame:
+    """Ajoute une colonne par formule (score 0-100).
+
+    Une formule dont le nom est déjà une colonne n'est pas calculée, pour ne
+    jamais écraser une statistique.
+    """
+    base_cols = set(pop.columns)
     for formula in formulas:
-        comp_cols = [c["col"] for c in formula["components"] if c["col"] in pop.columns]
-        if comp_cols:
-            pop[formula["name"]] = pd.concat(
-                [pop[c].rank(pct=True) for c in comp_cols], axis=1
-            ).mean(axis=1)
-        else:
-            pop[formula["name"]] = 0.0
+        if formula["name"] in base_cols:
+            continue
+        ref = reference_population(pop, formula, by_position)
+        pop[formula["name"]] = score_formula(ref, formula, pop)
     return pop

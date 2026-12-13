@@ -1,5 +1,28 @@
 """Parsing des postes FM (ex. 'D/WB (L)')."""
 
+# Postes FM de l'attaque au gardien, disposés comme sur un terrain (None = case vide)
+POS_GRID = [
+    [None, ("ST", "C"), None],
+    [("AM", "L"), ("AM", "C"), ("AM", "R")],
+    [("M", "L"), ("M", "C"), ("M", "R")],
+    [("WB", "L"), ("DM", None), ("WB", "R")],
+    [("D", "L"), ("D", "C"), ("D", "R")],
+    [None, ("GK", None), None],
+]
+
+
+def position_label(pos: str, side: str | None) -> str:
+    """('D', 'C') → 'D(C)', ('DM', None) → 'DM'."""
+    return pos if side is None else f"{pos}({side})"
+
+
+POSITION_LABELS = [position_label(*cell) for row in POS_GRID for cell in row if cell]
+
+
+def combo_labels(combos) -> set[str]:
+    """Libellés des combinaisons (poste, côté) d'un joueur."""
+    return {position_label(*c) for c in combos}
+
 
 def parse_position(pos_str: str) -> frozenset:
     """
