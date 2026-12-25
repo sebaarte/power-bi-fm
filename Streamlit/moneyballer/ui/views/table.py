@@ -60,7 +60,7 @@ def render(ctx: state.Ctx, pct_mode: bool) -> None:
     checked = [i for i, uid in enumerate(uids) if uid in selected]
     # La colonne d'action reste hors des filtres et de l'export CSV.
     display = view.copy()
-    display.insert(0, ACTION_COL, "🔎 Ouvrir dans Analyse")
+    display.insert(0, ACTION_COL, "🔎")
     # Streamlit refuse les Styler au-delà de la limite de cellules de pandas.
     styled = display
     if display.size <= pd.get_option("styler.render.max_elements"):
@@ -118,7 +118,7 @@ def _column_config(pct_cols: list[str], active: str | None) -> dict:
         c: st.column_config.NumberColumn(c, format="%.1f %%") for c in pct_cols
     }
     config[ACTION_COL] = st.column_config.TextColumn(
-        "Fiche joueur", width=185, pinned=True, alignment="center"
+        "Analyse", width=85, pinned=True, alignment="center", help="Ouvrir dans Analyse"
     )
     config[VALUE_COL] = st.column_config.NumberColumn(VALUE_COL, format="%.1f M€")
     config[WAGE_COL] = st.column_config.NumberColumn(WAGE_COL, format="%.1f K€")
