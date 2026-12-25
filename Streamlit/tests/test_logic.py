@@ -15,7 +15,42 @@ from moneyballer.scouting import (
     similar_players,
     strengths_weaknesses,
 )
+from moneyballer.ui import state
 from moneyballer.ui.state import _decode, _encode
+from moneyballer.ui.views import scatter, table
+
+
+def test_table_opens_displayed_uid_without_changing_comparison(monkeypatch):
+    session = {
+        state.SELECTED_KEY: [15],
+        "grid": {"selection": {"cells": [(1, table.ACTION_COL)], "rows": []}},
+        "_tbl_prev_rows": [0],
+    }
+    monkeypatch.setattr(state.st, "session_state", session)
+    table._on_select("grid", [15, 3, 7])
+    assert session[state.NAV_KEY] == state.VIEW_ANALYSE
+    assert session[state.ANALYSIS_KEY] == 3
+    assert state.selection() == [15]
+
+
+def test_scatter_click_opens_profile_but_area_selects_for_comparison(monkeypatch):
+    uid = 2**53 + 1
+    pop = pd.DataFrame({"UID": [uid], "Name": ["Alex"], "x": [1], "y": [2]})
+    fig = scatter.draw_scatter(pop, "x", "y", [{"id": uid, "name": "Alex"}])
+    points = [{"customdata": trace.customdata[0].tolist()} for trace in fig.data]
+    selection = {"points": points, "lasso": [{"x": [0, 1, 2]}]}
+    session = {"plot": {"selection": selection}}
+    monkeypatch.setattr(state.st, "session_state", session)
+    scatter._on_select("plot")
+    assert state.selection() == [uid]
+    assert state.NAV_KEY not in session
+
+    state.clear_selection()
+    selection["lasso"] = []
+    scatter._on_select("plot")
+    assert session[state.NAV_KEY] == state.VIEW_ANALYSE
+    assert session[state.ANALYSIS_KEY] == uid
+    assert not state.selection()
 
 
 def test_pct_rank_uses_mid_rank_and_supports_inversion():

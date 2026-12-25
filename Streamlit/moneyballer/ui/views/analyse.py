@@ -1,16 +1,19 @@
 """Vue Analyse : profil complet d'un joueur (rôles, percentiles, similaires, fiche)."""
 
 from functools import partial
+from xml.etree.ElementTree import ParseError
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 from moneyballer.charts.card import draw_player_card
 from moneyballer.charts.pizza import draw_pizza
 from moneyballer.charts.radar import figure_bytes
 from moneyballer.config import SCORE_COL, VALUE_COL, WAGE_COL
+from moneyballer.data.faces import portrait_path
 from moneyballer.data.metrics import reference_population
 from moneyballer.scouting import (
     analysis_stats,
@@ -152,14 +155,26 @@ def _fmt(value) -> str:
 
 
 def _header(row: pd.Series, uid, in_pop: bool) -> None:
+    portrait, details = st.columns([1, 6], vertical_alignment="center")
+    with portrait:
+        try:
+            path = portrait_path(uid)
+            if path is None:
+                st.caption("Portrait indisponible")
+            else:
+                with Image.open(path) as image:
+                    st.image(image, width=144)
+        except (OSError, ParseError) as exc:
+            st.warning(f"Portrait illisible : {exc}")
+
     cards = [(label, row[col]) for col, label in INFO_CARDS if col in row.index]
-    for slot, (label, value) in zip(st.columns(len(cards)), cards):
-        if label == "Valeur":
-            value = state.fmt_millions(value)
-        elif label == "Salaire":
-            value = "—" if pd.isna(value) else f"{value:.0f} K€/m"
-        with slot:
-            st.markdown(
+    for start in range(0, len(cards), 4):
+        for slot, (label, value) in zip(details.columns(4), cards[start : start + 4]):
+            if label == "Valeur":
+                value = state.fmt_millions(value)
+            elif label == "Salaire":
+                value = "—" if pd.isna(value) else f"{value:.0f} K€/m"
+            slot.markdown(
                 metric_card(label, _fmt(value), font_size=16), unsafe_allow_html=True
             )
 

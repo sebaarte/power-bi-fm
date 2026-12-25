@@ -200,6 +200,8 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     """Renomme et convertit le CSV brut."""
     df = df.copy()
     df.rename(columns=CSV_RENAME, inplace=True)
+    if "UID" not in df.columns:
+        df.rename(columns={"Unique ID": "UID"}, inplace=True)
     df.drop(columns=[c for c in CSV_DROP if c in df.columns], inplace=True)
 
     for km_col in ("Distance", "Dist/90"):

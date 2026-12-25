@@ -15,16 +15,19 @@ CATEGORY_COLORS = ["Division", "Preferred Foot", "Home-Grown Status"]
 
 
 def _on_select(key: str) -> None:
-    """Ajoute à la sélection les joueurs cliqués ou entourés."""
-    event = st.session_state.get(key)
-    points = (event or {}).get("selection", {}).get("points", [])
+    """Un clic ouvre la fiche ; une sélection de zone reste une comparaison."""
+    selection = st.session_state.get(key, {}).get("selection", {})
     uids = []
-    for point in points:
+    for point in selection.get("points", []):
         data = point.get("customdata")
         if data and len(data) > UID_IDX:
             uids.append(int(data[UID_IDX]))
-    if uids:
-        state.add_to_selection(dict.fromkeys(uids))
+    # Un joueur peut figurer sur plusieurs traces (population, Pareto, sélection).
+    unique = list(dict.fromkeys(uids))
+    if len(unique) == 1 and not (selection.get("box") or selection.get("lasso")):
+        state.open_analysis(unique[0])
+    elif unique:
+        state.add_to_selection(unique)
 
 
 def render(ctx: state.Ctx, players: list[dict], pct_mode: bool) -> None:
@@ -100,6 +103,6 @@ def render(ctx: state.Ctx, players: list[dict], pct_mode: bool) -> None:
         selection_mode=("points", "box", "lasso"),
     )
     st.caption(
-        "Clique sur un point ou entoure-en plusieurs (lasso / rectangle) "
-        "pour les ajouter à la sélection."
+        "Clique sur un point pour ouvrir le joueur dans Analyse. "
+        "Utilise le lasso ou le rectangle pour ajouter des joueurs à la comparaison."
     )

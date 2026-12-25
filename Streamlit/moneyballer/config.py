@@ -4,6 +4,10 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent.parent
 EXPORT_DIR = APP_DIR.parent / "output_files"
+FACES_DIR = (
+    Path.home() / "Documents" / "Sports Interactive" / "Football Manager 27"
+    / "graphics" / "faces"
+)
 ADJ_SETTINGS_FILE = APP_DIR / "adj_settings.json"
 CUSTOM_COLS_FILE = APP_DIR / "custom_cols.json"
 SHORTLIST_FILE = APP_DIR / "shortlist.json"

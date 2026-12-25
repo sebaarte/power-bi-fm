@@ -22,10 +22,10 @@ FIXED_COLS = [
     WAGE_COL,
 ]
 NO_TEMPLATE = "— Aucun —"
-HIGHLIGHT_STYLE = "background-color: #fffde7; color: #1a1a1a"
 RANK_COL = "Rang"
 PER_MILLION_COL = "Score / M€"
 AGE_PCT_COL = "Pct. tranche d'âge"
+ACTION_COL = "_analyse"
 
 
 def render(ctx: state.Ctx, pct_mode: bool) -> None:
@@ -57,30 +57,37 @@ def render(ctx: state.Ctx, pct_mode: bool) -> None:
     view = _apply_table_filters(df, all_cols)
     uids = pop.loc[view.index, "UID"].tolist()
     selected = set(state.selection())
-    styled = (
-        view.style.apply(
-            lambda row: [HIGHLIGHT_STYLE if pop.at[row.name, "UID"] in selected else ""]
-            * len(row),
-            axis=1,
+    checked = [i for i, uid in enumerate(uids) if uid in selected]
+    # La colonne d'action reste hors des filtres et de l'export CSV.
+    display = view.copy()
+    display.insert(0, ACTION_COL, "🔎 Ouvrir dans Analyse")
+    # Streamlit refuse les Styler au-delà de la limite de cellules de pandas.
+    styled = display
+    if display.size <= pd.get_option("styler.render.max_elements"):
+        styled = display.style.set_properties(
+            subset=[ACTION_COL], **{"background-color": "#19384c", "color": "#86daff"}
         )
-        if selected
-        else view
-    )
+        if checked:
+            styled.set_properties(
+                subset=(view.index[checked], view.columns),
+                **{"background-color": "#fffde7", "color": "#1a1a1a"},
+            )
 
-    # Nouvelle clé quand les lignes changent : la sélection du tableau repart à zéro
-    key = f"tbl_df_{hash(tuple(view.index.tolist()))}"
-    st.dataframe(
+    # Au retour d'Analyse, Streamlit recrée la grille : restaurer les cases cochées.
+    key = f"tbl_df_{hash(tuple(uids))}"
+    event = st.dataframe(
         styled,
         key=key,
         hide_index=True,
         on_select=partial(_on_select, key, uids),
-        selection_mode="multi-row",
+        selection_mode=["multi-row", "single-cell"],
+        selection_default={"selection": {"rows": checked}},
         column_config=_column_config(pct_cols if pct_mode else [], active),
     )
+    st.session_state["_tbl_prev_rows"] = event.selection.rows
     c_cap, c_dl = st.columns([4, 1], vertical_alignment="center")
     c_cap.caption(
-        f"{len(view)} joueurs · cliquez sur une ligne pour ajouter / retirer "
-        "le joueur de la sélection."
+        f"{len(view)} joueurs · Coche ou décoche une ligne pour modifier la comparaison."
     )
     c_dl.download_button(
         "⬇ Exporter CSV",
@@ -110,6 +117,9 @@ def _column_config(pct_cols: list[str], active: str | None) -> dict:
     config = {
         c: st.column_config.NumberColumn(c, format="%.1f %%") for c in pct_cols
     }
+    config[ACTION_COL] = st.column_config.TextColumn(
+        "Fiche joueur", width=185, pinned=True, alignment="center"
+    )
     config[VALUE_COL] = st.column_config.NumberColumn(VALUE_COL, format="%.1f M€")
     config[WAGE_COL] = st.column_config.NumberColumn(WAGE_COL, format="%.1f K€")
     if active:
@@ -130,12 +140,16 @@ def _column_config(pct_cols: list[str], active: str | None) -> dict:
 
 
 def _on_select(key: str, uids: list) -> None:
-    """Répercute les clics du tableau sur la sélection de joueurs de la sidebar."""
-    event = st.session_state.get(key)
-    rows = list((event or {}).get("selection", {}).get("rows", []))
-    prev_key = f"_prev_{key}"
-    prev = st.session_state.get(prev_key, [])
-    st.session_state[prev_key] = rows
+    """Ouvre la fiche par UID sans toucher aux cases de comparaison."""
+    selection = st.session_state.get(key, {}).get("selection", {})
+    cells = selection.get("cells", [])
+    if cells:
+        index, col = cells[0]
+        if col == ACTION_COL and 0 <= index < len(uids):
+            state.open_analysis(uids[index])
+        return
+    rows = list(selection.get("rows", []))
+    prev = st.session_state.get("_tbl_prev_rows", [])
     added = [uids[i] for i in rows if i not in prev and i < len(uids)]
     removed = [uids[i] for i in prev if i not in rows and i < len(uids)]
     state.remove_from_selection(removed)

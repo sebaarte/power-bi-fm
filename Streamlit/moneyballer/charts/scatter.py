@@ -283,7 +283,9 @@ def draw_scatter(
         hoverlabel=dict(bgcolor="#16161e", bordercolor="#2a2a3a", font_color="#e0e0e0"),
         height=600,
         margin=dict(l=40, r=40, t=30, b=40),
-        dragmode="lasso",
+        # Avec le lasso actif par défaut, Streamlit ne transmet pas le clic simple.
+        clickmode="event+select",
+        dragmode="zoom",
     )
     return fig
 

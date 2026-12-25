@@ -3,7 +3,9 @@ import pandas as pd
 import pytest
 
 from moneyballer.data.adjustments import apply_adjustments
+from moneyballer.data.faces import portrait_path
 from moneyballer.data.loader import (
+    _clean,
     _ensure_uid,
     merge_exports,
     transfer_value_millions,
@@ -50,6 +52,20 @@ def test_uid_fallback_is_stable_per_player():
     uids = _ensure_uid(df)["UID"]
     assert uids.dtype == "int64"
     assert uids[0] == uids[2] != uids[1]
+
+
+def test_portrait_uses_exported_id_and_fm_mapping(tmp_path):
+    uid = _clean(pd.DataFrame({"Name": ["Alex"], "Unique ID": [42]})).at[0, "UID"]
+    assert portrait_path(uid, tmp_path) is None
+    (tmp_path / "42.png").touch()
+    assert portrait_path(uid, tmp_path) == tmp_path / "42.png"
+    (tmp_path / "face_42.png").touch()
+    assert portrait_path(uid, tmp_path) == tmp_path / "face_42.png"
+    (tmp_path / "config.xml").write_text(
+        '<record from="custom" to="graphics/pictures/person/42/portrait"/>'
+    )
+    (tmp_path / "custom.png").touch()
+    assert portrait_path(uid, tmp_path) == tmp_path / "custom.png"
 
 
 def test_merge_exports_sums_totals_and_weights_rates_by_minutes():
