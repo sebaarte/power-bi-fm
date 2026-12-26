@@ -20,6 +20,87 @@ from moneyballer.ui.state import _decode, _encode
 from moneyballer.ui.views import scatter, table
 
 
+def test_back_restores_each_visit_without_undoing_comparisons(monkeypatch):
+    session = {state.NAV_KEY: state.VIEW_DATA, "chart_type": state.CHART_SCATTER}
+    monkeypatch.setattr(state.st, "session_state", session)
+    assert state.track_navigation() is None
+    zoom = [[1.5, 3], [8, 12]]
+    session["_scatter_zoom"] = zoom
+    assert state.track_navigation() is None
+    session["chart_type"] = state.CHART_TABLE
+    assert state.track_navigation() == state.CHART_SCATTER
+    session.update(tbl_name_search="Alex", tbl_flo_Age=22, tbl_filters_open=True)
+    state.open_analysis(42)
+    assert state.track_navigation() == state.CHART_TABLE
+    state.add_to_selection([42])
+
+    session.update(tbl_name_search="", tbl_flo_Age=18, tbl_filters_open=False)
+    state.go_back()
+    assert state.track_navigation() == state.CHART_SCATTER
+    assert session[state.NAV_KEY] == state.VIEW_DATA
+    assert session["chart_type"] == state.CHART_TABLE
+    assert session["tbl_name_search"] == "Alex"
+    assert session["tbl_flo_Age"] == 22 and session["tbl_filters_open"]
+    assert state.selection() == [42]
+
+    session["_scatter_zoom"] = None
+    state.go_back()
+    assert state.track_navigation() is None
+    assert session["chart_type"] == state.CHART_SCATTER
+    assert session["_scatter_zoom"] == zoom
+    assert session["tbl_name_search"] == "Alex"
+
+
+def test_repeated_shortlist_add_preserves_notes_and_status(monkeypatch):
+    saved = []
+    shortlist = {}
+    monkeypatch.setattr(state.st, "session_state", {})
+    monkeypatch.setattr(state, "shortlist", lambda: shortlist)
+    monkeypatch.setattr(state, "save_shortlist", saved.append)
+    uid = 2**53 + 1
+    info = {"name": "Alex", "club": "A"}
+    state.add_to_shortlist(uid, info)
+    state.shortlist()[str(uid)].update(status="Priorité", notes="À revoir")
+    state.add_to_shortlist(uid, info)
+    assert len(saved) == 1
+    assert state.shortlist()[str(uid)]["notes"] == "À revoir"
+    assert state.shortlist()[str(uid)]["status"] == "Priorité"
+
+
+@pytest.mark.parametrize("pct_mode", [False, True])
+def test_upper_right_focus_uses_visible_medians_and_keeps_extremes(pct_mode):
+    pop = pd.DataFrame({
+        "UID": [1, 2, 3, 4],
+        "x": [10, 20, 30, 999],
+        "y": [0, 0, 0, np.nan],
+    })
+    fig = scatter.draw_scatter(pop, "x", "y", [], pct_mode=pct_mode, focus_top_right=True)
+    points = fig.data[0]
+    assert len(points.x) == 3
+    for axis, values in [(fig.layout.xaxis, points.x), (fig.layout.yaxis, points.y)]:
+        lo, hi = axis.range
+        assert lo < np.median(values) <= max(values) < hi
+        if min(values) != max(values):
+            assert min(values) < lo
+
+
+def test_scatter_filters_hide_players_without_reranking_or_reintroducing_them():
+    pop = pd.DataFrame({
+        "UID": [100, 200, 300, 400],
+        "x": [1, 2, 3, 4],
+        "y": [10, 20, 10, 30],
+    })
+    fig = scatter.draw_scatter(
+        pop.iloc[[2]], "x", "y", [{"id": 100, "name": "Masqué"}],
+        pct_mode=True, percentile_ref=pop, pareto=True,
+    )
+    assert len(fig.data) == 2
+    for trace in fig.data:
+        assert list(trace.x) == [62.5]
+        assert list(trace.y) == [25.0]
+        assert trace.customdata[0][scatter.UID_IDX] == "300"
+
+
 def test_table_opens_displayed_uid_without_changing_comparison(monkeypatch):
     session = {
         state.SELECTED_KEY: [15],

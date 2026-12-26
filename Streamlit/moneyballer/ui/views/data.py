@@ -7,11 +7,6 @@ from moneyballer.config import STATS_COLS
 from moneyballer.ui import state
 from moneyballer.ui.views import radar, scatter, table
 
-CHART_RADAR = "📡 Radar"
-CHART_SCATTER = "📊 Scatter"
-CHART_TABLE = "📋 Tableau"
-CHARTS = [CHART_RADAR, CHART_SCATTER, CHART_TABLE]
-
 
 def render(ctx: state.Ctx) -> None:
     _info_bar(ctx.pop)
@@ -27,17 +22,16 @@ def render(ctx: state.Ctx) -> None:
     )
     players = ctx.players()
 
-    state.ensure_option("chart_type", CHARTS)
     chart_type = st.radio(
         "Type de graphique",
-        CHARTS,
+        state.CHARTS,
         horizontal=True,
         key="chart_type",
         label_visibility="collapsed",
     )
-    if chart_type == CHART_RADAR:
+    if chart_type == state.CHART_RADAR:
         radar.render(ctx, players, pct_mode)
-    elif chart_type == CHART_SCATTER:
+    elif chart_type == state.CHART_SCATTER:
         scatter.render(ctx, players, pct_mode)
     else:
         table.render(ctx, pct_mode)

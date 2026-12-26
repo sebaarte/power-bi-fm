@@ -71,6 +71,13 @@ def _sizes(mins: np.ndarray) -> np.ndarray:
     return 4 + 12 * np.sqrt(np.clip(mins, 0, None) / top)
 
 
+def _upper_range(values: np.ndarray, median: float) -> tuple[float, float]:
+    """Laisser les marqueurs visibles sur la médiane et à l'extrémité de l'axe."""
+    maximum = float(values.max())
+    margin = 0.05 * (maximum - median or abs(median) or 1.0)
+    return median - margin, maximum + margin
+
+
 def draw_scatter(
     pop: pd.DataFrame,
     x_col: str,
@@ -85,10 +92,13 @@ def draw_scatter(
     reliability_opacity: bool = False,
     pareto: bool = False,
     minimize_x: bool = False,
+    focus_top_right: bool = False,
+    percentile_ref: pd.DataFrame | None = None,
 ) -> go.Figure:
     if pct_mode:
-        x_data = pct_rank(pop[x_col], pop[x_col]).values * 100
-        y_data = pct_rank(pop[y_col], pop[y_col]).values * 100
+        ref = pop if percentile_ref is None else percentile_ref
+        x_data = pct_rank(ref[x_col], pop[x_col]).values * 100
+        y_data = pct_rank(ref[y_col], pop[y_col]).values * 100
         x_label = f"Percentile · {x_col}"
         y_label = f"Percentile · {y_col}"
     else:
@@ -195,7 +205,7 @@ def draw_scatter(
 
     # Tendance (exclut les outliers pour une régression robuste)
     trend_mask = normal_mask if show_outliers and outlier_mask.sum() > 0 else mask
-    if trend_mask.sum() >= 2:
+    if trend_mask.sum() >= 2 and np.ptp(x_data[trend_mask]) > 0:
         coeffs = np.polyfit(x_data[trend_mask], y_data[trend_mask], 1)
         x_line = np.linspace(x_data[trend_mask].min(), x_data[trend_mask].max(), 300)
         fig.add_trace(
@@ -231,6 +241,9 @@ def draw_scatter(
     if mask.any():
         med_x = float(np.median(x_data[mask]))
         med_y = float(np.median(y_data[mask]))
+        if focus_top_right:
+            fig.update_xaxes(range=_upper_range(x_data[mask], med_x))
+            fig.update_yaxes(range=_upper_range(y_data[mask], med_y))
         fig.add_vline(
             x=med_x,
             line_color="#6666cc",

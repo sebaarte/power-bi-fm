@@ -38,22 +38,25 @@ VIEWS = [
 
 SELECTED_KEY = "selected_ids"
 ANALYSIS_KEY = "analysis_player"
+CHART_RADAR = "📡 Radar"
+CHART_SCATTER = "📊 Scatter"
+CHART_TABLE = "📋 Tableau"
+CHARTS = [CHART_RADAR, CHART_SCATTER, CHART_TABLE]
 
 # ── Persistance des widgets ──────────────────────────────────────
 # Streamlit efface l'état d'un widget dès qu'un run ne l'affiche pas (autre
 # onglet, autre mode). Réaffecter la valeur en début de run la conserve.
 # Seuls des widgets dont la valeur est modifiable par l'API sont listés
 # (jamais de boutons, uploads, data_editor ni tableaux sélectionnables).
-VIEW_KEYS = frozenset(
-    {
-        # Data
-        "chart_type",
-        "pct_mode",
+CHART_KEYS = {
+    CHART_RADAR: {
         "radar_formulas",
         "radar_grid_cols",
         "custom_radar_cols",
         "radar_score_col",
         "radar_show_values",
+    },
+    CHART_SCATTER: {
         "scatter_x",
         "scatter_y",
         "show_outliers",
@@ -62,10 +65,26 @@ VIEW_KEYS = frozenset(
         "scatter_size",
         "scatter_reliability",
         "scatter_pareto",
+        "scatter_name_search",
+        "scatter_filter_cols_sel",
+        "scatter_filters_open",
+    },
+    CHART_TABLE: {
         "tbl_template",
         "tbl_extra_cols",
         "tbl_name_search",
         "tbl_filter_cols_sel",
+        "tbl_filters_open",
+    },
+}
+FILTER_PREFIXES = {
+    CHART_TABLE: ("tbl_flo_", "tbl_fhi_", "tbl_ftxt_"),
+    CHART_SCATTER: ("scatter_flo_", "scatter_fhi_", "scatter_ftxt_"),
+}
+VIEW_KEYS = frozenset(
+    {
+        "chart_type",
+        "pct_mode",
         # Analyse
         ANALYSIS_KEY,
         "analysis_grid_cols",
@@ -77,6 +96,7 @@ VIEW_KEYS = frozenset(
         # Autres vues
         "sl_status",
         "sl_tag",
+        "squad_pick",
         "evo_old",
         "evo_new",
         "evo_metric",
@@ -84,8 +104,8 @@ VIEW_KEYS = frozenset(
         "my_club",
         "poss_ligues",
     }
-)
-VIEW_PREFIXES = ("tbl_flo_", "tbl_fhi_", "tbl_ftxt_", "ff_")
+).union(*CHART_KEYS.values())
+VIEW_PREFIXES = FILTER_PREFIXES[CHART_TABLE] + FILTER_PREFIXES[CHART_SCATTER] + ("ff_",)
 
 # Filtres de la sidebar (toujours affichés), sauvegardés avec les recherches
 SIDEBAR_KEYS = frozenset(
@@ -213,6 +233,55 @@ def open_analysis(uid) -> None:
     st.session_state[NAV_KEY] = VIEW_ANALYSE
 
 
+def track_navigation() -> str | None:
+    """Mémorise les changements d'écran, pas les réglages ni les reruns."""
+    ss = st.session_state
+    view = ss[NAV_KEY]
+    screen = (view, ss["chart_type"] if view == VIEW_DATA else None)
+    if ss.get("_history_source") != ss.get("_src_key"):
+        ss["_history_source"] = ss.get("_src_key")
+        ss["_history"] = []
+        ss.pop("_screen", None)
+    previous = ss.get("_screen")
+    history = ss.setdefault("_history", [])
+    if previous is not None and previous != screen:
+        # Conserver la fiche et les réglages de cette visite, sans annuler
+        # les ajouts à la comparaison ou à la shortlist faits entre-temps.
+        settings = {}
+        if previous[0] == VIEW_ANALYSE:
+            settings[ANALYSIS_KEY] = ss.get(ANALYSIS_KEY)
+        elif chart := previous[1]:
+            keys = CHART_KEYS[chart]
+            prefixes = FILTER_PREFIXES.get(chart, ())
+            settings = {
+                k: ss[k]
+                for k in ss
+                if k in keys or k == "pct_mode" or k.startswith(prefixes)
+            }
+            if chart == CHART_SCATTER:
+                settings["_scatter_zoom"] = ss.get("_scatter_zoom")
+                settings["_scatter_axes"] = ss.get("_scatter_axes")
+        history.append((previous, settings))
+    ss["_screen"] = screen
+    if history:
+        (tab, chart), _ = history[-1]
+        return chart or tab
+    return None
+
+
+def go_back() -> None:
+    ss = st.session_state
+    if not ss.get("_history"):
+        return
+    screen, settings = ss["_history"].pop()
+    ss["_screen"] = screen
+    ss.update(settings)
+    tab, chart = screen
+    ss[NAV_KEY] = tab
+    if chart is not None:
+        ss["chart_type"] = chart
+
+
 # ── Shortlist ────────────────────────────────────────────────────
 def shortlist() -> dict:
     if "shortlist" not in st.session_state:
@@ -257,12 +326,20 @@ def remove_from_shortlist(key) -> None:
 
 def toggle_shortlist(uid, info: dict) -> None:
     """Ajoute (statut « À suivre », postes du filtre courant) ou retire un joueur."""
+    if in_shortlist(uid):
+        remove_from_shortlist(uid)
+    else:
+        add_to_shortlist(uid, info)
+
+
+def add_to_shortlist(uid, info: dict) -> None:
+    """Un ajout répété conserve le statut, les tags et les notes existants."""
     sl = shortlist()
     key = str(uid)
     if key in sl:
-        remove_from_shortlist(key)
+        flash(f"{sl[key].get('name', 'Ce joueur')} est déjà dans la shortlist.", "⭐")
         return
-    sl[key] = {
+    entry = {
         "uid": int(uid),
         "name": info.get("name", ""),
         "club": info.get("club", ""),
@@ -272,12 +349,13 @@ def toggle_shortlist(uid, info: dict) -> None:
         "added": date.today().isoformat(),
         "positions": filter_positions(),
     }
-    save_or_report(
+    if save_or_report(
         save_shortlist,
-        sl,
+        {**sl, key: entry},
         success=f"⭐ {info.get('name', 'Joueur')} ajouté à la shortlist "
-        f"({shortlist_group(sl[key])})",
-    )
+        f"({shortlist_group(entry)})",
+    ):
+        sl[key] = entry
 
 
 def player_info(row: pd.Series) -> dict:

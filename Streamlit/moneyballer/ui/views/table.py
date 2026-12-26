@@ -9,6 +9,7 @@ import streamlit as st
 from moneyballer.analysis import age_bracket, pct_rank, stat_columns
 from moneyballer.config import VALUE_COL, WAGE_COL
 from moneyballer.ui import state
+from moneyballer.ui.filters import display_filters
 
 FIXED_COLS = [
     "Name",
@@ -54,7 +55,7 @@ def render(ctx: state.Ctx, pct_mode: bool) -> None:
         df = _rank_by_formula(df, pop, active)
         all_cols = [RANK_COL] + all_cols + [PER_MILLION_COL, AGE_PCT_COL]
 
-    view = _apply_table_filters(df, all_cols)
+    view = display_filters(df, all_cols, "tbl", "🔍 Filtres du tableau", regex=True)
     uids = pop.loc[view.index, "UID"].tolist()
     selected = set(state.selection())
     checked = [i for i, uid in enumerate(uids) if uid in selected]
@@ -186,47 +187,3 @@ def _formula_picker(ctx: state.Ctx, num_cols: list[str]) -> str | None:
             help="Ajoute les composantes de la formule en colonnes.",
         )
     return None if chosen == NO_TEMPLATE else chosen
-
-
-def _column_filter(df: pd.DataFrame, col: str) -> tuple:
-    if pd.api.types.is_numeric_dtype(df[col]):
-        lo_key, hi_key = f"tbl_flo_{col}", f"tbl_fhi_{col}"
-        state.ensure(lo_key, float(df[col].min()))
-        state.ensure(hi_key, float(df[col].max()))
-        c_lo, c_hi = st.columns(2)
-        with c_lo:
-            lo = st.number_input(f"{col} ≥", key=lo_key)
-        with c_hi:
-            hi = st.number_input(f"{col} ≤", key=hi_key)
-        return ("num", lo, hi)
-    text = st.text_input(f"{col} contient", key=f"tbl_ftxt_{col}", placeholder="…")
-    return ("txt", text)
-
-
-def _apply_table_filters(df: pd.DataFrame, all_cols: list[str]) -> pd.DataFrame:
-    """Filtres d'affichage uniquement (ne modifient pas la population)."""
-    present = [c for c in all_cols if c in df.columns]
-    txt_cols = [c for c in present if not pd.api.types.is_numeric_dtype(df[c])]
-    num_cols = [c for c in present if pd.api.types.is_numeric_dtype(df[c])]
-
-    with st.expander("🔍 Filtres du tableau", expanded=False):
-        name_q = st.text_input(
-            "Recherche nom", key="tbl_name_search", placeholder="Contient…"
-        )
-        state.ensure_multi("tbl_filter_cols_sel", txt_cols + num_cols)
-        filter_cols = st.multiselect(
-            "Autres colonnes à filtrer",
-            options=txt_cols + num_cols,
-            key="tbl_filter_cols_sel",
-        )
-        filters = {c: _column_filter(df, c) for c in filter_cols}
-
-    view = df
-    if name_q and "Name" in view.columns:
-        view = view[view["Name"].astype(str).str.contains(name_q, case=False, na=False)]
-    for col, f in filters.items():
-        if f[0] == "num":
-            view = view[(view[col] >= f[1]) & (view[col] <= f[2])]
-        elif f[1]:
-            view = view[view[col].astype(str).str.contains(f[1], case=False, na=False)]
-    return view
