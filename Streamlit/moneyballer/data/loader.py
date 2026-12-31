@@ -142,6 +142,35 @@ _READ_OPTS = {
     "low_memory": False,
     "dtype": {c: "string" for c in ("UniqueId", "Unique ID", "UID", "season")},
 }
+LEGACY_MATCH_START = (
+    "Matches", "Minutes", "EventMatches", "EventMinutes", "ControlMatches", "ControlMinutes"
+)
+
+
+def _f9_match_columns(columns: pd.Index) -> dict[str, str]:
+    """Isole le bloc F9 avant que Minutes, Goals… ne soient renommés comme stats natives."""
+    if "CapturedMatches" in columns:
+        # La vue FM détermine quels doublons ont été omis, y compris en fin de bloc.
+        block = columns[columns.get_loc("CapturedMatches") :]
+        if (
+            len(block) < 2
+            or block[1] not in {"Minutes", "EventMatches"}
+            or not {"ControlMatches", "NativeMatches", "TrackedMinutes"}.issubset(block)
+        ):
+            return {}
+        names = ["Matches", *block[1:]]
+    else:
+        # Ancien export non préfixé, à taille fixe et collisions suffixées.
+        if len(columns) < 331 or columns[-1] != "EventResolvedPasses":
+            return {}
+        block = columns[-331:]
+        names = [c.removesuffix(" (match)") for c in block]
+        if tuple(names[: len(LEGACY_MATCH_START)]) != LEGACY_MATCH_START:
+            return {}
+    renamed = [f"ME_{c}" for c in names]
+    if len(set(names)) != len(names) or set(renamed).intersection(columns):
+        raise ValueError("Bloc de match F9 ambigu : vérifie les noms de colonnes.")
+    return dict(zip(block, renamed))
 
 
 def is_lab_only(df: pd.DataFrame) -> bool:
@@ -219,7 +248,7 @@ def _ensure_uid(df: pd.DataFrame) -> pd.DataFrame:
 
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
     """Renomme et convertit le CSV brut."""
-    df = df.copy()
+    df = df.rename(columns=_f9_match_columns(df.columns))
     df.rename(columns=CSV_RENAME, inplace=True)
     if "UID" not in df.columns:
         df.rename(columns={"Unique ID": "UID"}, inplace=True)
@@ -228,7 +257,8 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
         if "UID" not in df or not df["UID"].astype(str).str.fullmatch(r"-?\d+").all():
             raise ValueError("Chaque ligne du Tuner doit avoir un UniqueId entier.")
         df["UID"] = df["UID"].astype("int64")
-        if is_lab_only(df) and df["UID"].duplicated().any():
+        keys = ["UID", "season"] if "season" in df else ["UID"]
+        if is_lab_only(df) and df.duplicated(keys).any():
             raise ValueError("Stats Lab attend une seule ligne par UniqueId.")
 
     for km_col in ("Distance", "Dist/90"):
@@ -326,8 +356,49 @@ def _merge_career(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
     return df
 
 
+def _season_year(label: str) -> int:
+    match = re.fullmatch(r"(\d{4}|\d{2})(?:\s*[-/]\s*(\d{4}|\d{2}))?", label)
+    if match is None:
+        raise ValueError(f"Saison F9 non reconnue : {label}. Importe une seule saison.")
+    start, end = match.groups()
+    year = int(start) + (2000 if len(start) == 2 else 0)
+    if end and not str(year + 1).endswith(end):
+        raise ValueError(f"Saison F9 incohérente : {label}. Vérifie les années de l’export.")
+    return year
+
+
+def _latest_f9(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
+    """Un F9 est un instantané, jamais un lot de minutes à additionner."""
+    if any("season" not in frame for frame in frames):
+        raise ValueError(
+            "Saison absente : importe le F9 enrichi seul ou utilise des CSV de même saison."
+        )
+    seasons = [frame["season"].astype("string").str.strip() for frame in frames]
+    labels = set(pd.concat(seasons).dropna().unique()) - {""}
+    if len(frames) == 1 and len(labels) == 1 and seasons[0].isin(labels).all():
+        return frames[0].drop_duplicates("UID", ignore_index=True)
+    if not labels:
+        if len(frames) > 1:
+            raise ValueError("Saisons F9 inconnues : importe un seul CSV.")
+        return frames[0].copy()
+    if len(labels) > 1:
+        years = {label: _season_year(label) for label in labels}
+        latest = max(years.values())
+        labels = {label for label, year in years.items() if year == latest}
+    current = []
+    for frame, season in zip(frames, seasons):
+        mask = season.isin(labels)
+        if mask.any():
+            current.append(frame.loc[mask])
+    # Le premier relevé de cette saison fait foi, même s'il a des trous.
+    return pd.concat(current, ignore_index=True).drop_duplicates("UID", ignore_index=True)
+
+
 def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
-    """Fusionne la carrière et rattache les blocs ME_ et FM_ intacts par UID."""
+    """Sépare les instantanés F9 des exports historiques sans saison."""
+    if any("season" in frame for frame in frames):
+        return _latest_f9(frames)
+
     career = []
     blocks = {prefix: [] for prefix in TUNER_PREFIXES}
     for frame in frames:

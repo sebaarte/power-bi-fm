@@ -92,11 +92,51 @@ def _csv(text):
 def test_f9_season_is_metadata_before_and_after_merge(season, extra, values):
     header = "UniqueId;season;Playerteam#1;Minutes"
     first = _csv(f"{header}{extra}\n1;{season};A;90{values}")
-    second = _csv(f"{header}\n1;27-28;A;45")
+    second = _csv(f"{header}\n1;25-26;A;45")
     assert first.at[0, "season"] == season
     merged = build_dataset([first, second])
-    assert merged.at[0, "season"] == season and merged.at[0, "Mins"] == 135
+    assert merged.at[0, "season"] == season and merged.at[0, "Mins"] == 90
     assert "season" not in stat_columns(merged)
+
+
+def test_f9_variable_match_block_leaves_native_fields_intact_without_last_column():
+    df = _csv(
+        "UniqueId;season;Playerteam#1;Minutes;Goals;Assists;Shots;Pas A;Matches;"
+        "CapturedMatches;EventMatches;ControlMatches;NativeMatches;TrackedMinutes;NativeXG\n"
+        "4000000001;26-27;A;1600;9;4;17;261;20;7;6;5;4;238.75;"
+    )
+    assert df.loc[0, ["Mins", "Gls", "Ast", "Shots", "Pas A", "Matches"]].tolist() == [
+        1600, 9, 4, 17, 261, 20
+    ]
+    assert df.loc[0, ["ME_Matches", "ME_NativeMatches", "ME_TrackedMinutes"]].tolist() == [
+        7, 4, 238.75
+    ]
+    assert np.isnan(df.at[0, "ME_NativeXG"])
+    assert not {"ME_Goals", "ME_Minutes", "ME_EventResolvedPasses"} & set(df)
+
+
+@pytest.mark.parametrize("columns", [
+    "CapturedMatches;EventMatches;Minutes;Goals",
+    "CapturedMatches;Shots;NativeMatches;ControlMatches;TrackedMinutes",
+    "Matches;Minutes;EventMatches;ControlMatches;NativeMatches;TrackedMinutes",
+])
+def test_f9_does_not_relabel_native_columns_on_partial_signature(columns):
+    values = ";".join("1" for _ in columns.split(";"))
+    df = _csv(f"UniqueId;season;{columns}\n1;26-27;{values}")
+    assert not any(c.startswith("ME_") for c in df)
+
+
+def test_f9_selects_latest_season_before_deduplicating_without_backfill_or_sum():
+    header = "UniqueId;season;Playerteam#1;Minutes;Goals;ME_Matches;ME_NativeXG\n"
+    old = _csv(header + "1;2025/26;A;900;7;15;3\n2;25-26;B;500;4;6;1")
+    current = _csv(header + "1;26-27;A;180;1;2;\n3;26-27;C;120;0;;")
+    previous = _csv(header + "1;26-27;A;90;0;1;0.6")
+    merged = build_dataset([old, current, previous]).set_index("UID")
+    assert merged.index.tolist() == [1, 3]
+    assert merged.loc[1, ["Mins", "Gls", "ME_Matches"]].tolist() == [180, 1, 2]
+    assert merged["ME_NativeXG"].isna().all() and np.isnan(merged.at[3, "ME_Matches"])
+    with pytest.raises(ValueError, match="Saison absente"):
+        build_dataset([current, _csv("UniqueId;ME_Matches\n1;6")])
 
 
 def test_lab_complement_joins_only_career_uids_without_changing_career_stats():

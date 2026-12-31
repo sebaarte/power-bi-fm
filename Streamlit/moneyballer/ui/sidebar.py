@@ -151,11 +151,10 @@ def _saved_searches() -> None:
 
 # ── Source & ajustements ─────────────────────────────────────────
 CONCAT_HELP = (
-    "Les joueurs présents dans plusieurs fichiers (même UID) sont fusionnés : "
-    "totaux additionnés, stats /90 et % recalculées sur les minutes cumulées, "
-    "attributs (club, âge, valeur…) repris du premier fichier qui les renseigne. "
-    "Pour chaque UID, le premier bloc ME_ et le premier bloc FM_ non entièrement vides "
-    "sont conservés tels quels, sans compléter leurs valeurs manquantes."
+    "F9 : seule la saison la plus récente est retenue. Pour un même UID, le premier "
+    "export de cette saison fait foi, même si des cellules sont vides. "
+    "Sans saison : les totaux de carrière sont additionnés et les taux pondérés par "
+    "les minutes. Les mesures du Tuner restent celles du premier bloc renseigné."
 )
 
 
@@ -193,8 +192,8 @@ def render_source() -> tuple[pd.DataFrame, str]:
         )
         st.button("Actualiser les CSV", key="refresh_csv")
         st.caption(
-            "Stats Lab : ouvre seul le F9 enrichi, le complément ou la simulation. "
-            "Pour enrichir une carrière, ajoute le complément UniqueId + ME_ en deuxième CSV."
+            "Stats Lab : ouvre le F9 enrichi ou la simulation seule. Un complément sans "
+            "saison se charge seul ou avec une carrière sans saison."
         )
         n_files = int(
             st.number_input(
@@ -234,11 +233,11 @@ def render_source() -> tuple[pd.DataFrame, str]:
             st.error(f"Erreur chargement : {e}")
             st.stop()
         st.session_state._df_raw = df_raw
-        st.session_state._src_rows = sum(
-            len(f) for f in frames if len(frames) == 1 or not is_lab_only(f)
-        )
-        st.session_state._lab_unmatched = sum(
-            (~f["UID"].isin(df_raw["UID"])).sum() for f in frames if is_lab_only(f)
+        st.session_state._src_rows = sum(len(f) for f in frames if not is_lab_only(f))
+        st.session_state._lab_unmatched = (
+            sum((~f["UID"].isin(df_raw["UID"])).sum() for f in frames if is_lab_only(f))
+            if "season" not in df_raw and len(frames) > 1
+            else 0
         )
         st.session_state._src_key = source_key
 
@@ -247,10 +246,14 @@ def render_source() -> tuple[pd.DataFrame, str]:
     files = ", ".join(
         os.path.basename(src) if isinstance(src, str) else src.name for _, src in sources
     )
-    st.caption(
-        f"✅ {len(df_raw)} joueurs · {files}"
-        + (f" ({n_merged} fusionnés)" if n_merged > 0 else "")
-    )
+    info = f"✅ {len(df_raw)} joueurs · {files}"
+    if "season" in df_raw:
+        seasons = df_raw["season"].dropna().unique()
+        if len(seasons):
+            info += f" · Saison retenue : {seasons[0]}"
+    elif n_merged > 0:
+        info += f" ({n_merged} fusionnés)"
+    st.caption(info)
     if unmatched := st.session_state._lab_unmatched:
         st.warning(f"Stats Lab : {unmatched} UID absents de la carrière, non importés.")
     return df_raw, source_key

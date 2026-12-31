@@ -2,8 +2,8 @@
 
 Lancement depuis Streamlit : python -m streamlit run app.py
 F9 : le dernier CSV de output_files du dépôt principal est proposé par défaut.
-Stats Lab : simulation seule, CSV de carrière enrichi, ou carrière et
-complément (UniqueId + ME_) dans deux sources distinctes.
+Stats Lab : F9 enrichi (dernière saison uniquement), simulation seule
+ou complément et carrière sans saison dans deux sources distinctes.
 """
 
 import streamlit as st

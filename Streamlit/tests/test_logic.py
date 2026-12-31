@@ -1,4 +1,5 @@
 import os
+from io import BytesIO
 
 import numpy as np
 import pandas as pd
@@ -265,7 +266,8 @@ def test_standalone_lab_upload_needs_neither_names_nor_career_columns(monkeypatc
     view = app.dataframe[0].value
     assert view["UID"].tolist() == ["9007199254740993"]
     assert view["Couverture"].iat[0] == pytest.approx(0.3)
-    assert np.isnan(view["ME_NativeXG"].iat[0]) and view["ME_EventShots"].iat[0] == 0
+    assert np.isnan(view["NativeXG"].iat[0]) and view["EventShots"].iat[0] == 0
+    assert not any(c.startswith("ME_") for c in app.multiselect(key="lab_metrics").options)
 
 
 def test_minimal_f9_opens_lab_without_minutes_or_career_statistics(monkeypatch):
@@ -280,6 +282,30 @@ def test_minimal_f9_opens_lab_without_minutes_or_career_statistics(monkeypatch):
     view = app.dataframe[0].value
     assert view["season"].tolist() == ["26-27"]
     assert view["Couverture"].iat[0] == pytest.approx(18 / 40)
+
+
+def test_lab40_without_prefix_preserves_minutes_and_downloads_clear_headers(monkeypatch):
+    monkeypatch.setattr(sidebar, "recent_exports", lambda: [])
+    downloads = []
+    monkeypatch.setattr(
+        stats_lab.st, "download_button", lambda *a, **kw: downloads.append(kw["data"])
+    )
+    app = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=10).run()
+    csv = (
+        b"UniqueId;Playerteam#1;Position;Club;CapturedMatches;Minutes;EventMatches;"
+        b"ControlMatches;NativeMatches;TrackedMinutes;NativeXG\n"
+        b"4000000001;Alex;GK;Atlas;40;780;30;24;18;756.5;"
+    )
+    app.file_uploader(key="csv_upload_0").upload("lab40.csv", csv).run()
+    assert not app.exception and not app.error and not app.tabs
+    view = app.dataframe[0].value
+    assert view["CapturedMatches"].iat[0] == 40 and view["Minutes"].iat[0] == 780
+    assert view["Couverture"].iat[0] == pytest.approx(18 / 40)
+    assert np.isnan(view["NativeXG"].iat[0])
+    assert b"ME_" not in downloads[0] and b"CapturedMatches" in downloads[0]
+    app.multiselect(key="lab_metrics").set_value([]).run()
+    restored = loader.load_from_upload(BytesIO(downloads[-1]))
+    assert loader.is_lab_only(restored) and restored.at[0, "ME_Minutes"] == 780
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -299,8 +325,9 @@ def test_latest_f9_is_shared_and_refreshed_unless_path_is_manual(tmp_path, monke
     def save(name, matches):
         path = exports / name
         path.write_text(
-            "UniqueId;season;Playerteam#1;Position;Club;ME_Matches;ME_NativeMatches\n"
-            f"4000000001;26-27;Alex;GK;Atlas;{matches};1\n",
+            "UniqueId;season;Playerteam#1;Position;Club;CapturedMatches;EventMatches;"
+            "ControlMatches;NativeMatches;TrackedMinutes\n"
+            f"4000000001;26-27;Alex;GK;Atlas;{matches};1;1;1;60\n",
             encoding="utf-8-sig",
         )
         stamp = 1_700_000_000 + matches
@@ -311,18 +338,18 @@ def test_latest_f9_is_shared_and_refreshed_unless_path_is_manual(tmp_path, monke
     latest = save("A.csv", 2)
     app = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=10).run()
     assert app.text_input(key="csv_path_0").value == latest
-    assert app.dataframe[0].value["ME_Matches"].iat[0] == 2
+    assert app.dataframe[0].value["CapturedMatches"].iat[0] == 2
     save("A.csv", 3)
     app.button(key="refresh_csv").click().run()
-    assert app.dataframe[0].value["ME_Matches"].iat[0] == 3
+    assert app.dataframe[0].value["CapturedMatches"].iat[0] == 3
     save("B.csv", 4)
     app.run()
-    assert app.dataframe[0].value["ME_Matches"].iat[0] == 4
+    assert app.dataframe[0].value["CapturedMatches"].iat[0] == 4
     app.text_input(key="csv_path_0").input(old).run()
     save("C.csv", 5)
     app.run()
     assert not app.exception and not app.error
-    assert app.dataframe[0].value["ME_Matches"].iat[0] == 1
+    assert app.dataframe[0].value["CapturedMatches"].iat[0] == 1
 
 
 def test_similar_players_ranks_identical_profile_first():

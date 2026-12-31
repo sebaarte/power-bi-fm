@@ -24,19 +24,22 @@ def native_coverage(df: pd.DataFrame) -> pd.Series:
     return native / total.where((total > 0) & native.between(0, total))
 
 
+def _label(column: str) -> str:
+    return "CapturedMatches" if column == "ME_Matches" else column.removeprefix("ME_")
+
+
 def render(df: pd.DataFrame) -> None:
     st.subheader("🔬 Stats Lab")
     identity = [c for c in LAB_IDENTITY if c in df]
     counts = [c for c in MATCHES if c in df]
     metrics = [c for c in df if c.startswith(TUNER_PREFIXES) and c not in counts]
     st.caption(
-        f"{len(df)} joueurs · {len(metrics) + len(counts)} mesures du Tuner "
-        "(`ME_` : moteur de match, `FM_` : statistiques dérivées). "
+        f"{len(df)} joueurs · {len(metrics) + len(counts)} mesures du Tuner. "
         "Aucun ajustement ni lissage. Une cellule vide ne vaut pas zéro."
     )
     if counts == MATCHES:
         st.caption(
-            "Couverture native : ME_NativeMatches / ME_Matches pour chaque joueur. "
+            "Couverture native : NativeMatches / CapturedMatches pour chaque joueur. "
             "Sans total positif ou sans décompte natif valide, le taux reste vide."
         )
 
@@ -46,7 +49,11 @@ def render(df: pd.DataFrame) -> None:
         defaults = [c for c in DEFAULTS if c in metrics]
         state.ensure_multi("lab_metrics", metrics, defaults or metrics[:5])
         chosen = st.multiselect(
-            "Mesures à afficher", metrics, key="lab_metrics", placeholder="Toutes les mesures"
+            "Mesures à afficher",
+            metrics,
+            key="lab_metrics",
+            format_func=_label,
+            placeholder="Toutes les mesures",
         )
     view = df[identity + counts + (chosen or metrics)].copy()
     view["UID"] = view["UID"].astype(str)
@@ -69,8 +76,11 @@ def render(df: pd.DataFrame) -> None:
         )
     if "ME_Matches" in view:
         view = view.sort_values("ME_Matches", ascending=False, kind="stable")
+    view.rename(columns=_label, inplace=True)
     st.dataframe(view, hide_index=True, column_config=config, placeholder="")
-    export = view.drop(columns="Couverture", errors="ignore")
+    # Retrouver l'ordre du bloc d'origine pour réimporter un export complet.
+    selected = set(counts + (chosen or metrics))
+    export = view[identity + [_label(c) for c in df if c in selected]]
     st.download_button(
         "⬇ Exporter les mesures en CSV",
         data=export.to_csv(index=False, sep=";").encode("utf-8-sig"),
