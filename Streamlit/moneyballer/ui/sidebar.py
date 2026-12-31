@@ -163,7 +163,13 @@ def _pick_source(
     path_label: str, upload_label: str, default_path: str, hint: str, idx: int
 ) -> tuple[str, object] | None:
     """(clé, source) d'un CSV ; un fichier importé prime sur le chemin."""
-    csv_path = st.text_input(path_label, value=default_path, key=f"csv_path_{idx}")
+    path_key, auto_key = f"csv_path_{idx}", f"_csv_default_{idx}"
+    ss = st.session_state
+    # Un champ à clé conserve son ancienne valeur entre deux exports F9.
+    if path_key not in ss or ss[path_key] == ss.get(auto_key):
+        ss[path_key] = default_path
+    ss[auto_key] = default_path
+    csv_path = st.text_input(path_label, key=path_key)
     uploaded = st.file_uploader(upload_label, type=["csv"], key=f"csv_upload_{idx}")
     if uploaded is not None:
         return uploaded.file_id, uploaded
@@ -181,6 +187,11 @@ def render_source() -> tuple[pd.DataFrame, str]:
     exports = recent_exports()
     sources = []
     with st.expander("📂 Source de données", expanded=not exports):
+        st.caption(
+            "Le dernier CSV du dossier output_files est chargé à l’ouverture et à "
+            "l’actualisation, sauf si tu choisis un autre chemin ou importes un fichier."
+        )
+        st.button("Actualiser les CSV", key="refresh_csv")
         st.caption(
             "Stats Lab : ouvre seul le F9 enrichi, le complément ou la simulation. "
             "Pour enrichir une carrière, ajoute le complément UniqueId + ME_ en deuxième CSV."

@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,7 +12,8 @@ from moneyballer.analysis import (
     pct_rank,
     smooth_rates,
 )
-from moneyballer.config import APP_DIR
+from moneyballer.config import APP_DIR, export_dir
+from moneyballer.data import loader
 from moneyballer.data.metrics import (
     apply_formulas,
     defensive_actions_90,
@@ -277,6 +280,49 @@ def test_minimal_f9_opens_lab_without_minutes_or_career_statistics(monkeypatch):
     view = app.dataframe[0].value
     assert view["season"].tolist() == ["26-27"]
     assert view["Couverture"].iat[0] == pytest.approx(18 / 40)
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_latest_f9_is_shared_and_refreshed_unless_path_is_manual(tmp_path, monkeypatch, linked):
+    main = tmp_path / "power bi fm"
+    (main / ".git").mkdir(parents=True)
+    exports = main / "output_files"
+    exports.mkdir()
+    root = main
+    if linked:
+        root = tmp_path / "worktree"
+        root.mkdir()
+        pointer = main / ".git" / "worktrees" / "branch"
+        (root / ".git").write_text(f"gitdir: {pointer}\n", encoding="utf-8")
+    monkeypatch.setattr(loader, "EXPORT_DIR", export_dir(root))
+
+    def save(name, matches):
+        path = exports / name
+        path.write_text(
+            "UniqueId;season;Playerteam#1;Position;Club;ME_Matches;ME_NativeMatches\n"
+            f"4000000001;26-27;Alex;GK;Atlas;{matches};1\n",
+            encoding="utf-8-sig",
+        )
+        stamp = 1_700_000_000 + matches
+        os.utime(path, (stamp, stamp))
+        return str(path)
+
+    old = save("Z.csv", 1)
+    latest = save("A.csv", 2)
+    app = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=10).run()
+    assert app.text_input(key="csv_path_0").value == latest
+    assert app.dataframe[0].value["ME_Matches"].iat[0] == 2
+    save("A.csv", 3)
+    app.button(key="refresh_csv").click().run()
+    assert app.dataframe[0].value["ME_Matches"].iat[0] == 3
+    save("B.csv", 4)
+    app.run()
+    assert app.dataframe[0].value["ME_Matches"].iat[0] == 4
+    app.text_input(key="csv_path_0").input(old).run()
+    save("C.csv", 5)
+    app.run()
+    assert not app.exception and not app.error
+    assert app.dataframe[0].value["ME_Matches"].iat[0] == 1
 
 
 def test_similar_players_ranks_identical_profile_first():

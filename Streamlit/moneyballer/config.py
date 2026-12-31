@@ -2,8 +2,25 @@
 
 from pathlib import Path
 
+
+def export_dir(root: Path) -> Path:
+    """FMDataDisplay écrit dans le dépôt principal, même depuis un worktree lié."""
+    marker = root / ".git"
+    if marker.is_file():
+        # Le fichier .git d'un worktree cible <dépôt>/.git/worktrees/<nom>.
+        kind, _, pointer = marker.read_text(encoding="utf-8").strip().partition(": ")
+        git_dir = root / pointer
+        if (
+            kind == "gitdir"
+            and git_dir.parent.name == "worktrees"
+            and git_dir.parent.parent.name == ".git"
+        ):
+            root = git_dir.parents[2]
+    return root / "output_files"
+
+
 APP_DIR = Path(__file__).resolve().parent.parent
-EXPORT_DIR = APP_DIR.parent / "output_files"
+EXPORT_DIR = export_dir(APP_DIR.parent)
 FACES_DIR = (
     Path.home() / "Documents" / "Sports Interactive" / "Football Manager 27"
     / "graphics" / "faces"

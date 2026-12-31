@@ -155,8 +155,8 @@ def recent_exports() -> list[str]:
     """Chemins des CSV du dossier d'export, du plus récent au plus ancien."""
     if not EXPORT_DIR.is_dir():
         return []
-    files = [p for p in EXPORT_DIR.iterdir() if p.suffix.lower() == ".csv"]
-    return [str(p) for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
+    files = [p for p in EXPORT_DIR.iterdir() if p.suffix.lower() == ".csv" and p.is_file()]
+    return [str(p) for p in sorted(files, key=lambda p: p.stat().st_mtime_ns, reverse=True)]
 
 
 def _fmt_money(x: int) -> str:
