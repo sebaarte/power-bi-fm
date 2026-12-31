@@ -10,6 +10,7 @@ from moneyballer.config import (
     LOWER_IS_BETTER,
     RELIABILITY_MINS,
     SCORE_COL,
+    TUNER_PREFIXES,
 )
 from moneyballer.data.adjustments import NEU_COLS
 
@@ -110,7 +111,10 @@ def player_values(
     for col in cols:
         invert = col in inverted
         if col not in row.index or pd.isna(row[col]):
-            vals.append(0.5 if pct_mode else 0.0)
+            if col.startswith(TUNER_PREFIXES):
+                vals.append(np.nan)
+            else:
+                vals.append(0.5 if pct_mode else 0.0)
             continue
         v = float(row[col])
         if pct_mode:
@@ -146,8 +150,10 @@ def build_radar_players(
         values = player_values(row, pop, refs, cols, pct_mode, inverted)
         raw = {c: float(row[c]) for c in cols if c in row.index}
         score = row.get(score_col, np.nan)
+        if pd.isna(score) and not score_col.startswith(TUNER_PREFIXES):
+            score = p["score"]
         texts = [
-            f"{v * 100:.0f}" if pct_mode else fmt_value(raw.get(c, np.nan))
+            f"{v * 100:.0f}" if pct_mode and pd.notna(v) else fmt_value(raw.get(c, np.nan))
             for c, v in zip(cols, values)
         ]
         out.append(
@@ -157,7 +163,7 @@ def build_radar_players(
                 "values": values,
                 "raw": raw,
                 "texts": texts,
-                "score": float(score) if pd.notna(score) else p["score"],
+                "score": float(score),
             }
         )
     return out
@@ -187,7 +193,9 @@ def rate_columns(df: pd.DataFrame) -> list[str]:
     return [
         c
         for c in stat_columns(df)
-        if c not in COST_COLS and ("/90" in c or "%" in c or c in NEU_COLS)
+        if c not in COST_COLS
+        and not c.startswith(TUNER_PREFIXES)
+        and ("/90" in c or "%" in c or c in NEU_COLS)
     ]
 
 

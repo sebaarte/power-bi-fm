@@ -1,12 +1,17 @@
+from io import BytesIO
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from moneyballer.analysis import stat_columns
 from moneyballer.data.adjustments import apply_adjustments
 from moneyballer.data.faces import portrait_path
 from moneyballer.data.loader import (
     _clean,
     _ensure_uid,
+    build_dataset,
+    load_from_upload,
     merge_exports,
     transfer_value_millions,
     wage_thousands_per_month,
@@ -76,6 +81,62 @@ def test_merge_exports_sums_totals_and_weights_rates_by_minutes():
     row = merged.iloc[0]
     assert row["Mins"] == 1200 and row["Gls"] == 4
     assert row["Av Rat"] == pytest.approx((7.0 * 900 + 6.0 * 300) / 1200)
+
+
+def _csv(text):
+    return load_from_upload(BytesIO(text.encode("utf-8-sig")))
+
+
+@pytest.mark.parametrize("season", ["26-27", "2026"])
+@pytest.mark.parametrize("extra,values", [("", ""), (";ME_Matches;FM_X", ";7;1.5")])
+def test_f9_season_is_metadata_before_and_after_merge(season, extra, values):
+    header = "UniqueId;season;Playerteam#1;Minutes"
+    first = _csv(f"{header}{extra}\n1;{season};A;90{values}")
+    second = _csv(f"{header}\n1;27-28;A;45")
+    assert first.at[0, "season"] == season
+    merged = build_dataset([first, second])
+    assert merged.at[0, "season"] == season and merged.at[0, "Mins"] == 135
+    assert "season" not in stat_columns(merged)
+
+
+def test_lab_complement_joins_only_career_uids_without_changing_career_stats():
+    career = _csv("UniqueId;Playerteam#1;Minutes;Goals\n9007199254740993;A;900;3\n2;B;90;1")
+    lab = _csv("UniqueId;ME_Minutes;ME_NativeXG;ME_Shots\n3;12;1;1\n9007199254740993;24.35;;0")
+    result = build_dataset([career, lab]).set_index("UID")
+    assert result.index.tolist() == [2**53 + 1, 2]
+    assert result["Mins"].tolist() == [900, 90]
+    assert result["Gls"].tolist() == [3, 1]
+    assert result.at[2**53 + 1, "ME_Minutes"] == pytest.approx(24.35)
+    assert result.at[2**53 + 1, "ME_Shots"] == 0
+    assert np.isnan(result.at[2, "ME_Shots"])
+    assert result["ME_NativeXG"].isna().all()
+
+
+def test_tuner_blocks_are_snapshots_not_rates_or_per_cell_fallbacks():
+    cols = "UniqueId;Minutes;Goals;ME_Matches;ME_NativeMatches;ME_X;FM_Rate;FM_Total\n"
+    first = _csv(cols + "1;300;1;10;7;;0.3;\n")
+    other = _csv(cols + "1;600;2;20;12;5;0.5;4\n2;60;1;1;0;0;;3\n")
+    result = merge_exports([first, other]).set_index("UID")
+    assert result.loc[1, ["Mins", "Gls"]].tolist() == [900, 3]
+    assert result.loc[1, ["ME_Matches", "ME_NativeMatches", "FM_Rate"]].tolist() == [10, 7, 0.3]
+    assert result.loc[1, ["ME_X", "FM_Total"]].isna().all()
+    assert result.at[2, "ME_NativeMatches"] == 0
+    assert np.isnan(result.at[2, "FM_Rate"])
+
+
+def test_named_simulation_is_not_a_career_export():
+    sim = _csv("UniqueId;Playerteam#1;Club;Position;ME_Matches\n1;Éric;A;GK;40")
+    result = build_dataset([sim])
+    assert result.columns.tolist() == ["UID", "Name", "Club", "Position", "ME_Matches"]
+    assert result.at[0, "Name"] == "Éric"
+    with pytest.raises(ValueError, match="simulation"):
+        build_dataset([_csv("UniqueId;Minutes\n1;90"), sim])
+
+
+@pytest.mark.parametrize("rows", [";1", "abc;1", "1;1\n1;2"])
+def test_lab_requires_one_unambiguous_uid_per_player(rows):
+    with pytest.raises(ValueError, match="UniqueId"):
+        _csv("UniqueId;ME_Matches\n" + rows)
 
 
 def test_adjustments_apply_league_and_possession_factors_as_floats():

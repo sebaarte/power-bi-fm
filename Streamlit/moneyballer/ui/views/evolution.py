@@ -11,7 +11,7 @@ import streamlit as st
 from moneyballer.analysis import smooth_rates, stat_columns
 from moneyballer.config import SCORE_COL
 from moneyballer.data.adjustments import apply_adjustments
-from moneyballer.data.loader import build_dataset, load_from_path, recent_exports
+from moneyballer.data.loader import build_dataset, is_lab_only, load_from_path, recent_exports
 from moneyballer.data.metrics import apply_formulas
 from moneyballer.scouting import evolution_table
 from moneyballer.ui import state
@@ -35,7 +35,10 @@ def _export_dataset(
     by_position: bool,
 ) -> pd.DataFrame:
     """Export ajusté, filtré par minutes, lissé et noté comme la population courante."""
-    df = apply_adjustments(build_dataset([load_from_path(path)]), adj_df, dict(ligue_mod))
+    df = build_dataset([load_from_path(path)])
+    if is_lab_only(df):
+        raise ValueError("Choisis deux exports de carrière, sans simulation ni complément Stats Lab.")
+    df = apply_adjustments(df, adj_df, dict(ligue_mod))
     if "Mins" in df.columns:
         df = df[df["Mins"] >= min_mins]
     if smooth_k:
@@ -81,8 +84,12 @@ def render(ctx: state.Ctx) -> None:
         json.dumps(ss.custom_cols, sort_keys=True),
         ctx.by_position,
     )
-    old = _export_dataset(old_path, os.path.getmtime(old_path), *args)
-    new = _export_dataset(new_path, os.path.getmtime(new_path), *args)
+    try:
+        old = _export_dataset(old_path, os.path.getmtime(old_path), *args)
+        new = _export_dataset(new_path, os.path.getmtime(new_path), *args)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
 
     formula_names = [f["name"] for f in ctx.formulas if f["name"] in new.columns]
     metrics = formula_names + [

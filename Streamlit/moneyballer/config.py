@@ -34,6 +34,10 @@ COST_COLS = frozenset({VALUE_COL, WAGE_COL, "Age"})
 # Colonnes numériques techniques, jamais proposées comme statistiques
 INTERNAL_COLS = frozenset({"UID", "_pos_combos"})
 
+# Blocs du Tuner : leur période de mesure est indépendante des minutes de carrière.
+TUNER_PREFIXES = ("ME_", "FM_")
+LAB_IDENTITY = ("Name", "UID", "Club", "Position", "season")
+
 # Stats où une valeur basse est meilleure : inversées par défaut dans les
 # formules, radars et percentiles
 LOWER_IS_BETTER = frozenset(

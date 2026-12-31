@@ -11,6 +11,7 @@ from moneyballer.config import MAX_PLAYERS, SMOOTHING_K, VALUE_COL, WAGE_COL
 from moneyballer.data.adjustments import apply_adjustments
 from moneyballer.data.loader import (
     build_dataset,
+    is_lab_only,
     load_from_path,
     load_from_upload,
     recent_exports,
@@ -30,13 +31,9 @@ POS_ROW_LABELS = ["ST", "AM", "M", "WB/DM", "D", "GK"]
 NO_ROLE = "— Aucun —"
 
 
-def render() -> state.Ctx:
-    """Affiche la barre latérale et retourne le contexte partagé par les vues."""
-    st.markdown(
-        "<h2 style='font-size:1.3rem'>⚙️ Configuration</h2>", unsafe_allow_html=True
-    )
+def render_filters(df_raw: pd.DataFrame, source_key: str) -> state.Ctx:
+    """Affiche les filtres de carrière et retourne le contexte partagé par les vues."""
     _saved_searches()
-    df_raw, source_key = _load_source()
     _sync_adjustments(df_raw)
     df_adj = _adjusted_df(df_raw, source_key)
     if "custom_cols" not in st.session_state:
@@ -48,7 +45,11 @@ def render() -> state.Ctx:
     mins_max = int(df_adj["Mins"].max()) if "Mins" in df_adj.columns else 90
     state.ensure("min_mins", min(90, mins_max))
     state.clamp_range("min_mins", 0, mins_max)
-    min_mins = st.slider("Minutes minimum", 0, mins_max, step=90, key="min_mins")
+    min_mins = (
+        st.slider("Minutes minimum", 0, mins_max, step=90, key="min_mins")
+        if mins_max > 0
+        else 0
+    )
     age_range = _age_slider(df_adj)
     rec = _recruitment_filters(df_adj, formulas)
     adv_filters = _advanced_filters(df_adj)
@@ -152,7 +153,9 @@ def _saved_searches() -> None:
 CONCAT_HELP = (
     "Les joueurs présents dans plusieurs fichiers (même UID) sont fusionnés : "
     "totaux additionnés, stats /90 et % recalculées sur les minutes cumulées, "
-    "attributs (club, âge, valeur…) repris du premier fichier qui les renseigne."
+    "attributs (club, âge, valeur…) repris du premier fichier qui les renseigne. "
+    "Pour chaque UID, le premier bloc ME_ et le premier bloc FM_ non entièrement vides "
+    "sont conservés tels quels, sans compléter leurs valeurs manquantes."
 )
 
 
@@ -163,21 +166,28 @@ def _pick_source(
     csv_path = st.text_input(path_label, value=default_path, key=f"csv_path_{idx}")
     uploaded = st.file_uploader(upload_label, type=["csv"], key=f"csv_upload_{idx}")
     if uploaded is not None:
-        return f"{uploaded.name}{uploaded.size}", uploaded
+        return uploaded.file_id, uploaded
     if os.path.isfile(csv_path):
-        return csv_path, csv_path
+        return f"{csv_path}:{os.stat(csv_path).st_mtime_ns}", csv_path
     st.info(hint)
     return None
 
 
-def _load_source() -> tuple[pd.DataFrame, str]:
+def render_source() -> tuple[pd.DataFrame, str]:
+    st.markdown(
+        "<h2 style='font-size:1.3rem'>⚙️ Configuration</h2>", unsafe_allow_html=True
+    )
     # Par défaut : export le plus récent, puis le précédent
     exports = recent_exports()
     sources = []
     with st.expander("📂 Source de données", expanded=not exports):
+        st.caption(
+            "Stats Lab : ouvre seul le F9 enrichi, le complément ou la simulation. "
+            "Pour enrichir une carrière, ajoute le complément UniqueId + ME_ en deuxième CSV."
+        )
         n_files = int(
             st.number_input(
-                "Nombre de CSV à concaténer",
+                "Nombre de CSV",
                 min_value=1,
                 value=1,
                 step=1,
@@ -208,22 +218,30 @@ def _load_source() -> tuple[pd.DataFrame, str]:
                 load_from_path(src) if isinstance(src, str) else load_from_upload(src)
                 for _, src in sources
             ]
-            st.session_state._df_raw = build_dataset(frames)
-        except Exception as e:
+            df_raw = build_dataset(frames)
+        except (ValueError, OSError, OverflowError) as e:
             st.error(f"Erreur chargement : {e}")
             st.stop()
-        st.session_state._src_rows = sum(len(f) for f in frames)
+        st.session_state._df_raw = df_raw
+        st.session_state._src_rows = sum(
+            len(f) for f in frames if len(frames) == 1 or not is_lab_only(f)
+        )
+        st.session_state._lab_unmatched = sum(
+            (~f["UID"].isin(df_raw["UID"])).sum() for f in frames if is_lab_only(f)
+        )
         st.session_state._src_key = source_key
 
     df_raw = st.session_state._df_raw
     n_merged = st.session_state._src_rows - len(df_raw)
     files = ", ".join(
-        os.path.basename(k) if os.path.isfile(k) else "import" for k, _ in sources
+        os.path.basename(src) if isinstance(src, str) else src.name for _, src in sources
     )
     st.caption(
         f"✅ {len(df_raw)} joueurs · {files}"
-        + (f" ({n_merged} fusionnés)" if len(sources) > 1 else "")
+        + (f" ({n_merged} fusionnés)" if n_merged > 0 else "")
     )
+    if unmatched := st.session_state._lab_unmatched:
+        st.warning(f"Stats Lab : {unmatched} UID absents de la carrière, non importés.")
     return df_raw, source_key
 
 
@@ -506,7 +524,13 @@ def _advanced_filters(df_adj: pd.DataFrame) -> dict:
         options = stat_columns(df_adj)
         state.ensure_multi("adv_filter_cols", options)
         cols = st.multiselect("Colonnes à filtrer", options=options, key="adv_filter_cols")
-        return {col: _range_filter(df_adj, col, pct_mode) for col in cols}
+        filters = {}
+        for col in cols:
+            if df_adj[col].nunique() <= 1:
+                st.caption(f"{col} : colonne vide ou constante, filtre ignoré.")
+                continue
+            filters[col] = _range_filter(df_adj, col, pct_mode)
+        return filters
 
 
 def _filter_population(

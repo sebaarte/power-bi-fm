@@ -1,10 +1,14 @@
 """Moneyballer — point d'entrée Streamlit.
 
-Lancement : streamlit run app.py
+Lancement depuis Streamlit : python -m streamlit run app.py
+Stats Lab : simulation seule, CSV de carrière enrichi, ou carrière et
+complément (UniqueId + ME_) dans deux sources distinctes.
 """
 
 import streamlit as st
 
+from moneyballer.config import TUNER_PREFIXES
+from moneyballer.data.loader import is_lab_only
 from moneyballer.ui import sidebar, state
 from moneyballer.ui.style import inject_global_css
 from moneyballer.ui.views import (
@@ -15,6 +19,7 @@ from moneyballer.ui.views import (
     settings,
     shortlist,
     squad,
+    stats_lab,
 )
 
 
@@ -30,9 +35,20 @@ def main() -> None:
     state.show_flash()
 
     with st.sidebar:
-        ctx = sidebar.render()
+        raw, source_key = sidebar.render_source()
 
-    state.ensure_option(state.NAV_KEY, state.VIEWS)
+    if is_lab_only(raw):
+        st.title("⚽ Moneyballer")
+        stats_lab.render(raw)
+        return
+
+    with st.sidebar:
+        ctx = sidebar.render_filters(raw, source_key)
+
+    labels = state.VIEWS.copy()
+    if any(c.startswith(TUNER_PREFIXES) for c in raw):
+        labels.insert(1, state.VIEW_LAB)
+    state.ensure_option(state.NAV_KEY, labels)
     state.ensure_option("chart_type", state.CHARTS)
     previous = state.track_navigation()
     with st.container(horizontal=True, vertical_alignment="center"):
@@ -48,6 +64,7 @@ def main() -> None:
         )
     views = {
         state.VIEW_DATA: lambda: data.render(ctx),
+        state.VIEW_LAB: lambda: stats_lab.render(ctx.pop),
         state.VIEW_ANALYSE: lambda: analyse.render(ctx),
         state.VIEW_SHORTLIST: lambda: shortlist.render(ctx),
         state.VIEW_SQUAD: lambda: squad.render(ctx),
@@ -56,8 +73,8 @@ def main() -> None:
         state.VIEW_SETTINGS: settings.render,
     }
     # Rendu paresseux : seul l'onglet ouvert est calculé
-    tabs = st.tabs(state.VIEWS, key=state.NAV_KEY, on_change="rerun")
-    for tab, label in zip(tabs, state.VIEWS):
+    tabs = st.tabs(labels, key=state.NAV_KEY, on_change="rerun")
+    for tab, label in zip(tabs, labels):
         with tab:
             if tab.open:
                 views[label]()

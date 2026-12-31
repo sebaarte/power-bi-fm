@@ -20,6 +20,7 @@ from moneyballer.storage import (
 # ── Navigation ───────────────────────────────────────────────────
 NAV_KEY = "view_tab"
 VIEW_DATA = "📊 Data"
+VIEW_LAB = "🔬 Stats Lab"
 VIEW_ANALYSE = "🔎 Analyse"
 VIEW_SHORTLIST = "⭐ Shortlist"
 VIEW_SQUAD = "🏟️ Effectif"
@@ -85,6 +86,8 @@ VIEW_KEYS = frozenset(
     {
         "chart_type",
         "pct_mode",
+        "lab_search",
+        "lab_metrics",
         # Analyse
         ANALYSIS_KEY,
         "analysis_grid_cols",

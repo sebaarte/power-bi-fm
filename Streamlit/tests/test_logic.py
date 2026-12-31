@@ -1,8 +1,16 @@
 import numpy as np
 import pandas as pd
 import pytest
+from streamlit.testing.v1 import AppTest
 
-from moneyballer.analysis import compute_refs, pareto_mask, pct_rank, smooth_rates
+from moneyballer.analysis import (
+    build_radar_players,
+    compute_refs,
+    pareto_mask,
+    pct_rank,
+    smooth_rates,
+)
+from moneyballer.config import APP_DIR
 from moneyballer.data.metrics import (
     apply_formulas,
     defensive_actions_90,
@@ -15,9 +23,9 @@ from moneyballer.scouting import (
     similar_players,
     strengths_weaknesses,
 )
-from moneyballer.ui import state
+from moneyballer.ui import sidebar, state
 from moneyballer.ui.state import _decode, _encode
-from moneyballer.ui.views import scatter, table
+from moneyballer.ui.views import scatter, stats_lab, table
 
 
 def test_back_restores_each_visit_without_undoing_comparisons(monkeypatch):
@@ -215,6 +223,60 @@ def test_smoothing_pulls_low_minutes_towards_mean():
     out = smooth_rates(df, 600)
     assert out.loc[0, "Gls/90"] == pytest.approx(0.5, abs=0.06)
     assert out.loc[1, "Gls/90"] < 1.0
+
+
+def test_tuner_metrics_are_not_smoothed_by_career_minutes():
+    df = pd.DataFrame({"Mins": [90, 900], "ME_X/90": [1, 5], "FM_Y %": [0, 80]})
+    pd.testing.assert_frame_equal(smooth_rates(df, 600), df)
+
+
+@pytest.mark.parametrize("pct_mode", [False, True])
+def test_missing_lab_measure_is_not_drawn_as_zero_or_a_median(pct_mode):
+    pop = pd.DataFrame({"Name": ["A", "B"], "ME_DistanceM": [np.nan, 4500]})
+    players = [{"row": pop.iloc[0], "name": "A", "score": 4}]
+    (radar,) = build_radar_players(players, pop, {}, ["ME_DistanceM"], pct_mode, "ME_DistanceM")
+    assert np.isnan(radar["values"][0]) and np.isnan(radar["score"])
+    assert radar["texts"] == ["—"]
+
+
+def test_native_coverage_distinguishes_no_native_match_from_unknown_coverage():
+    df = pd.DataFrame({
+        "ME_NativeMatches": [7, 0, np.nan, 0, 2, 1],
+        "ME_Matches": [10, 10, 10, 0, 1, np.nan],
+    })
+    coverage = stats_lab.native_coverage(df)
+    assert coverage[:2].tolist() == [0.7, 0.0]
+    assert coverage[2:].isna().all()
+
+
+def test_standalone_lab_upload_needs_neither_names_nor_career_columns(monkeypatch):
+    monkeypatch.setattr(sidebar, "recent_exports", lambda: [])
+    app = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=10).run()
+    csv = (
+        "UniqueId;ME_Matches;ME_NativeMatches;ME_NativeXG;ME_EventShots\n"
+        "9007199254740993;40;12;;0\n2;1;1;0.6;1"
+    )
+    app.file_uploader(key="csv_upload_0").upload("lab.csv", csv.encode("utf-8-sig")).run()
+    assert not app.exception and not app.error
+    app.text_input(key="lab_search").input("9007199254740993").run()
+    view = app.dataframe[0].value
+    assert view["UID"].tolist() == ["9007199254740993"]
+    assert view["Couverture"].iat[0] == pytest.approx(0.3)
+    assert np.isnan(view["ME_NativeXG"].iat[0]) and view["ME_EventShots"].iat[0] == 0
+
+
+def test_minimal_f9_opens_lab_without_minutes_or_career_statistics(monkeypatch):
+    monkeypatch.setattr(sidebar, "recent_exports", lambda: [])
+    app = AppTest.from_file(str(APP_DIR / "app.py"), default_timeout=10).run()
+    csv = (
+        b"UniqueId;season;Playerteam#1;Position;Club;ME_Matches;ME_NativeMatches\n"
+        b"4000000001;26-27;Alex;GK;Atlas;40;18"
+    )
+    app.file_uploader(key="csv_upload_0").upload("F9.csv", csv).run()
+    assert not app.exception and not app.error and not app.tabs
+    view = app.dataframe[0].value
+    assert view["season"].tolist() == ["26-27"]
+    assert view["Couverture"].iat[0] == pytest.approx(18 / 40)
 
 
 def test_similar_players_ranks_identical_profile_first():

@@ -1,5 +1,6 @@
 """Lecture, fusion et préparation des exports CSV FM27."""
 
+import os
 import re
 from collections.abc import Sequence
 
@@ -7,7 +8,14 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from moneyballer.config import EXPORT_DIR, SCORE_COL, VALUE_COL, WAGE_COL
+from moneyballer.config import (
+    EXPORT_DIR,
+    LAB_IDENTITY,
+    SCORE_COL,
+    TUNER_PREFIXES,
+    VALUE_COL,
+    WAGE_COL,
+)
 from moneyballer.data.metrics import add_calculated_cols, defensive_actions_90
 from moneyballer.data.positions import parse_position
 
@@ -39,6 +47,7 @@ CSV_DROP = ["Unique ID", "Pas %", "Conv %", "Shot %", "OP-Cr %", "Tck R", "Cr C/
 NON_NUMERIC_COLS = frozenset(
     {
         "Dist/90",  # recalculé dans add_calculated_cols
+        "season",
         "Name",
         "Position",
         "Club",
@@ -127,7 +136,19 @@ RATIO_COLS = {
     "Pens Saved Ratio": ("Pens Saved", "Pens Faced", 100),
 }
 
-_READ_OPTS = {"sep": ";", "decimal": ".", "low_memory": False}
+_READ_OPTS = {
+    "sep": ";",
+    "decimal": ".",
+    "low_memory": False,
+    "dtype": {c: "string" for c in ("UniqueId", "Unique ID", "UID", "season")},
+}
+
+
+def is_lab_only(df: pd.DataFrame) -> bool:
+    """Complément brut, simulation ou F9 restreint, sans statistiques de carrière."""
+    return any(c.startswith("ME_") for c in df) and all(
+        c in LAB_IDENTITY or c.startswith(TUNER_PREFIXES) for c in df
+    )
 
 
 def recent_exports() -> list[str]:
@@ -203,6 +224,12 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     if "UID" not in df.columns:
         df.rename(columns={"Unique ID": "UID"}, inplace=True)
     df.drop(columns=[c for c in CSV_DROP if c in df.columns], inplace=True)
+    if any(c.startswith(TUNER_PREFIXES) for c in df):
+        if "UID" not in df or not df["UID"].astype(str).str.fullmatch(r"-?\d+").all():
+            raise ValueError("Chaque ligne du Tuner doit avoir un UniqueId entier.")
+        df["UID"] = df["UID"].astype("int64")
+        if is_lab_only(df) and df["UID"].duplicated().any():
+            raise ValueError("Stats Lab attend une seule ligne par UniqueId.")
 
     for km_col in ("Distance", "Dist/90"):
         if km_col in df.columns:
@@ -211,7 +238,14 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
             )
 
     for col in df.columns:
-        if col not in NON_NUMERIC_COLS:
+        if col.startswith(TUNER_PREFIXES):
+            if pd.api.types.is_numeric_dtype(df[col]):
+                continue
+            try:
+                df[col] = pd.to_numeric(df[col])
+            except ValueError as exc:
+                raise ValueError(f"{col} : valeur numérique attendue ({exc}).") from exc
+        elif col not in NON_NUMERIC_COLS:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
     # Apps exporté en champ de bits : titularisations << 16 | entrées en jeu
@@ -239,7 +273,7 @@ def _enrich(df: pd.DataFrame) -> pd.DataFrame:
     return add_calculated_cols(df)
 
 
-def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
+def _merge_career(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
     """Concatène des exports nettoyés et fusionne les lignes de même UID.
 
     Totaux additionnés, autres stats moyennées pondérées par les minutes,
@@ -292,9 +326,45 @@ def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
     return df
 
 
+def merge_exports(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
+    """Fusionne la carrière et rattache les blocs ME_ et FM_ intacts par UID."""
+    career = []
+    blocks = {prefix: [] for prefix in TUNER_PREFIXES}
+    for frame in frames:
+        cols = [c for c in frame if c.startswith(TUNER_PREFIXES)]
+        if not cols:
+            career.append(frame)
+            continue
+        if len(frames) == 1 and not frame["UID"].duplicated().any():
+            return frame.copy()
+        if is_lab_only(frame):
+            if set(frame) - {"UID", *cols}:
+                raise ValueError("Importe la simulation ou le F9 restreint sans la carrière.")
+        else:
+            career.append(frame.drop(columns=cols))
+        for prefix, parts in blocks.items():
+            fields = [c for c in cols if c.startswith(prefix)]
+            if fields:
+                parts.append(frame[["UID", *fields]])
+
+    if not career:
+        raise ValueError("Importe un seul complément Stats Lab ou ajoute un export de carrière.")
+    df = _merge_career(career)
+    for parts in blocks.values():
+        if not parts:
+            continue
+        # Un bloc est un instantané : ne pas compléter ses trous depuis une autre période.
+        snapshot = pd.concat(parts, ignore_index=True)
+        snapshot = snapshot.dropna(how="all", subset=snapshot.columns[1:])
+        snapshot = snapshot.drop_duplicates("UID")
+        df = df.merge(snapshot, how="left", on="UID", validate="one_to_one")
+    return df
+
+
 def build_dataset(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
     """Fusionne un ou plusieurs exports nettoyés puis les enrichit."""
-    return _enrich(merge_exports(frames))
+    merged = merge_exports(frames)
+    return merged if is_lab_only(merged) else _enrich(merged)
 
 
 def _read_csv(src) -> pd.DataFrame:
@@ -306,9 +376,13 @@ def _read_csv(src) -> pd.DataFrame:
         return pd.read_csv(src, encoding="latin-1", **_READ_OPTS)
 
 
-@st.cache_data
 def load_from_path(path: str) -> pd.DataFrame:
     """Export nettoyé, à passer à build_dataset."""
+    return _load_version(path, os.stat(path).st_mtime_ns)
+
+
+@st.cache_data
+def _load_version(path: str, mtime_ns: int) -> pd.DataFrame:
     return _clean(_read_csv(path))
 
 
